@@ -2,7 +2,12 @@ import { adminDb } from '@/src/services/firebase-admin';
 import { z } from 'zod';
 import { VocabularyWordSchema } from '@/shared/types/vocabulary/schemas';
 import { VOCABULARY_WORD_REQUESTS_COLLECTION, VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
-import type { VocabularyWordRequest } from '@/shared/types/vocabulary/requests';
+import {
+  VOCABULARY_WORD_REQUEST_PAGE_SIZE,
+  type VocabularyWordRequest,
+  type VocabularyWordRequestPage,
+  type VocabularyWordRequestStatus,
+} from '@/shared/types/vocabulary/requests';
 import { canonicalHeadwordKey, HEADWORD_KEY_FIELD } from '@/src/utils/vocabulary/headword';
 import { RequestError } from '@/src/lib/domain-error';
 
@@ -72,6 +77,54 @@ export const serializeRequestSnapshot = (snapshot: RequestSnapshotLike): Vocabul
     updatedAt: updatedAt || createdAt || '',
   };
 };
+
+/** A stored time in milliseconds, or the fallback when the field is missing or unreadable. */
+const storedTime = (value: unknown, fallback: number): number => {
+  if (value instanceof Date) return value.getTime();
+  if (isFirestoreTimestampLike(value)) return value.toDate().getTime();
+  if (isValidDateString(value)) return Date.parse(value);
+  return fallback;
+};
+
+/** Ordered as `serializeRequestSnapshot` dates a request, so the list order matches the dates shown. */
+const requestTimes = (snapshot: RequestSnapshotLike) => {
+  const data = snapshot.data() ?? {};
+  const createdAt = storedTime(data.createdAt, snapshot.createTime?.toDate().getTime() ?? 0);
+  const updatedAt = storedTime(data.updatedAt, snapshot.updateTime?.toDate().getTime() ?? createdAt);
+  return { createdAt, updatedAt };
+};
+
+/**
+ * One page of the requests with a status, newest first. Pending drafts are ordered by when
+ * they were drafted, so saving one does not move it to another page under its reviewer;
+ * approved and dismissed requests by when they were decided.
+ *
+ * Every request with the status is read for its dates alone, then only the page is read in
+ * full: whole drafts are large, and the dates may be legacy strings or missing, which a
+ * Firestore `orderBy` would misorder or leave out.
+ */
+export async function listRequestPage(
+  status: VocabularyWordRequestStatus,
+  requestedPage: number
+): Promise<VocabularyWordRequestPage> {
+  const dates = await requestCollection().where('status', '==', status).select('createdAt', 'updatedAt').get();
+  const sortField = status === 'pending' ? 'createdAt' : 'updatedAt';
+  const ordered = dates.docs
+    .map(doc => ({ ref: doc.ref, time: requestTimes(doc)[sortField] }))
+    .sort((a, b) => b.time - a.time || (a.ref.id < b.ref.id ? -1 : a.ref.id > b.ref.id ? 1 : 0));
+
+  const pageSize = VOCABULARY_WORD_REQUEST_PAGE_SIZE;
+  const total = ordered.length;
+  const page = Math.min(requestedPage, Math.max(0, Math.ceil(total / pageSize) - 1));
+  const refs = ordered.slice(page * pageSize, (page + 1) * pageSize).map(entry => entry.ref);
+  const snapshots = refs.length > 0 ? await adminDb.getAll(...refs) : [];
+  // A request decided or removed since its dates were read is left out rather than shown under the wrong status.
+  const requests = snapshots
+    .filter(snapshot => snapshot.exists && snapshot.data()?.status === status)
+    .map(snapshot => serializeRequestSnapshot(snapshot));
+
+  return { requests, total, page, pageSize };
+}
 
 export const cleanForFirestore = (value: unknown): unknown => {
   if (value instanceof Date || isFirestoreTimestampLike(value)) {

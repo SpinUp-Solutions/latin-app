@@ -55,6 +55,7 @@ test('new requests guard request, status, tab and link switches; approving a leg
       sourceText: name,
       selectedCandidate: { word: name, confidence: 'high' },
       draftWord: word(name),
+      createdAt: new Date(1000 - i),
       updatedAt: new Date(1000 - i),
     });
   }

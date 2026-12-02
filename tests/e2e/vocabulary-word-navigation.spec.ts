@@ -160,3 +160,69 @@ test.describe('Approving a requested word', () => {
       .toMatchObject({ draftWord: { translation: 'water, a body of water' } });
   });
 });
+
+test.describe('Paging through requested words', () => {
+  test('every pending request is reachable, and Save and next crosses onto the next page', async ({ page }) => {
+    await seedAcceptanceData();
+    const { id: _placeholderId, ...draftWord } = buildEmptyWord('noun');
+    const requests = getE2EAdmin().db.collection(VOCABULARY_WORD_REQUESTS_COLLECTION);
+    const batch = getE2EAdmin().db.batch();
+    // More than the old 100-request cap, drafted a minute apart: verbum120 is the newest.
+    for (let n = 1; n <= 120; n += 1) {
+      const name = `verbum${String(n).padStart(3, '0')}`;
+      const candidate = { word: name, part_of_speech: 'noun', confidence: 'high' };
+      const drafted = new Date(Date.UTC(2026, 0, 1) + n * 60_000);
+      batch.set(requests.doc(`e2e-${name}`), {
+        status: 'pending',
+        sourceText: name,
+        selectedCandidate: candidate,
+        candidates: [candidate],
+        draftWord: {
+          ...draftWord,
+          word: name,
+          translation: name,
+          definitions: [name],
+          gender: 'feminine',
+          declension: '1',
+          sort_key: name,
+        },
+        createdBy: 'e2e',
+        createdAt: drafted,
+        updatedAt: drafted,
+      });
+    }
+    await batch.commit();
+    await signIn(page, E2E_USERS.admin, '/admin');
+    await page.goto('/admin/vocabulary/pending');
+
+    const pages = page.getByRole('navigation', { name: 'Request pages' });
+    const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name} `) });
+    await expect(pages.getByText('1–50 of 120')).toBeVisible();
+    await expect(page.getByText('120 Pending')).toBeVisible();
+    await expect(heading(page, 'verbum120')).toBeVisible();
+
+    await row('verbum071').click();
+    await expect(heading(page, 'verbum071')).toBeVisible();
+    await page.getByLabel('Translation', { exact: true }).fill('verbum071, edited');
+    await page.getByLabel('Translation', { exact: true }).press('Control+Enter');
+
+    await expect(pages.getByText('51–100 of 120')).toBeVisible();
+    await expect(heading(page, 'verbum070')).toBeVisible();
+    await expect(row('verbum070')).toHaveAttribute('aria-current', 'true');
+    await expect
+      .poll(async () => (await requests.doc('e2e-verbum071').get()).data())
+      .toMatchObject({ draftWord: { translation: 'verbum071, edited' } });
+
+    await pages.getByRole('button', { name: 'Next' }).click();
+    await expect(pages.getByText('101–120 of 120')).toBeVisible();
+    await expect(row('verbum001')).toBeVisible();
+    await expect(pages.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    // The saved draft keeps its place instead of moving to the first page.
+    await pages.getByRole('button', { name: 'Previous' }).click();
+    await pages.getByRole('button', { name: 'Previous' }).click();
+    await expect(pages.getByText('1–50 of 120')).toBeVisible();
+    await expect(row('verbum071')).toBeVisible();
+    await expect(row('verbum120')).toBeVisible();
+  });
+});
