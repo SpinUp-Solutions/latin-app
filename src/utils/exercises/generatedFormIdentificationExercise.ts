@@ -8,7 +8,7 @@ import {
   type MultiAnswerFormIdentificationItem,
   type FormIdentificationStep,
 } from '@/src/types/exercises/schemas/form-identification';
-import { getAcceptedAnswersForStep } from './formIdentificationHelpers';
+import { compactReadingSteps, getAcceptedAnswersForStep } from './formIdentificationHelpers';
 
 export const validateGeneratedFormIdentificationExercise = (
   userAnswer: string,
@@ -91,8 +91,35 @@ const bestPairingTotal = (scores: number[][]): number => {
   );
 };
 
+/** Each displayed field has equal weight. In the expanded spelling, all repetitions
+ * of the invariant field must match to earn that field's credit. */
+function prepareSingleFieldReading(
+  steps: FormIdentificationStep[],
+  path: SingleFieldFormIdentificationItem['primaryFormPaths'][number]
+) {
+  const values = steps.map(step =>
+    path[step] ? getAcceptedAnswersForStep(step, path[step]).map(normalizeAnswer) : []
+  );
+  const fields = compactReadingSteps(steps, path).map(step =>
+    path[step] === 'indeclinable'
+      ? steps.flatMap((other, index) => (path[other] === 'indeclinable' ? [index] : []))
+      : [steps.indexOf(step)]
+  );
+
+  const compactIndex = steps.map((_, index) => fields.findIndex(indices => indices.includes(index)));
+  function match(parts: string[]) {
+    const expanded = parts.length > fields.length;
+    const submitted = expanded ? parts : compactIndex.map(index => parts[index]);
+    const matches = values.map((aliases, index) => aliases.includes(submitted[index]));
+    const earnedFields = fields.filter(indices => indices.every(index => matches[index])).length;
+    const score = parts.length > steps.length ? 0 : (earnedFields * steps.length) / fields.length;
+    return { submitted, matches, score };
+  }
+  return match;
+}
+
 /**
- * Each submitted answer is paired with a different expected answer and earns one unit for every
+ * Each submitted answer is paired with a different expected answer and earns an equal share for every displayed
  * part that matches it, whatever its other parts say; the pairing with the highest total is used.
  * A missing or extra answer reduces the fraction earned without changing the item's weight.
  */
@@ -106,16 +133,10 @@ export const scoreSingleFieldFormIdentificationAnswer = (
   const availableUnits = expectedPaths.length * steps.length;
   if (availableUnits === 0) return { earnedUnits: 0, availableUnits };
 
-  const acceptedValues = (paths: typeof expectedPaths) =>
-    paths.map(path =>
-      steps.map(step => (path[step] ? getAcceptedAnswersForStep(step, path[step]).map(normalizeAnswer) : []))
-    );
-  const acceptedPaths = acceptedValues(expectedPaths);
-  const unaskedPaths = acceptedValues(validatedItem.optionalFormPaths);
-  const isComplete = (userPath: string[], accepted: string[][]) =>
-    userPath.length === steps.length && userPath.every((value, index) => accepted[index].includes(value));
+  const acceptedPaths = expectedPaths.map(path => prepareSingleFieldReading(steps, path));
+  const unaskedPaths = validatedItem.optionalFormPaths.map(path => prepareSingleFieldReading(steps, path));
 
-  const userPaths = new Map<string, string[]>();
+  const userPaths = new Map<string, number[]>();
   let guessCount = 0;
   for (const segment of userAnswer.split(';')) {
     // A trailing comma is harmless; internal empty parts still retain their positions.
@@ -128,34 +149,25 @@ export const scoreSingleFieldFormIdentificationAnswer = (
     if (!userPath.some(Boolean)) continue;
     // Answers matching the same expected values are one answer, so repeating an answer in other
     // words, or naming both genders of a common-gender noun, neither earns nor costs credit.
-    const key = userPath
-      .map((value, index) => {
-        const matched = acceptedPaths.flatMap((accepted, path) => (accepted[index]?.includes(value) ? [path] : []));
-        return matched.length > 0 ? matched.join('|') : `=${value}`;
-      })
-      .join(',');
+    const readings = acceptedPaths.map(match => match(userPath));
+    const key = JSON.stringify([
+      ...steps.map((_, index) => {
+        const matched = readings.flatMap((reading, path) => (reading.matches[index] ? [path] : []));
+        return matched.length ? matched : readings.map(reading => reading.submitted[index]);
+      }),
+      ...userPath.slice(steps.length),
+    ]);
     if (userPaths.has(key)) continue;
-    userPaths.set(key, userPath);
+    const scores = readings.map(reading => reading.score);
+    userPaths.set(key, scores);
     // A correct reading the exercise did not ask for is not a wrong guess.
     const isUnaskedReading =
-      !acceptedPaths.some(accepted => isComplete(userPath, accepted)) &&
-      unaskedPaths.some(accepted => isComplete(userPath, accepted));
+      !scores.includes(steps.length) && unaskedPaths.some(match => match(userPath).score === steps.length);
     if (!isUnaskedReading) guessCount += 1;
   }
   if (userPaths.size === 0) return { earnedUnits: 0, availableUnits };
 
-  const matchedParts = bestPairingTotal(
-    [...userPaths.values()].map(userPath =>
-      acceptedPaths.map(accepted =>
-        userPath.length > steps.length
-          ? 0
-          : accepted.reduce(
-              (score, values, index) => score + (userPath[index] && values.includes(userPath[index]) ? 1 : 0),
-              0
-            )
-      )
-    )
-  );
+  const matchedParts = bestPairingTotal([...userPaths.values()]);
 
   return {
     earnedUnits: (matchedParts * expectedPaths.length) / Math.max(expectedPaths.length, guessCount),

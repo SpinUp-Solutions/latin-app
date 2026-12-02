@@ -37,3 +37,24 @@ export const formatEnumLabel = (value: string): string => {
 
   return value.charAt(0).toUpperCase() + value.slice(1);
 };
+
+export const formatDeclensionBadge = (value: string): string =>
+  value === 'indeclinable' ? 'Indeclinable' : `Declension ${value}`;
+
+export const formatDeclensionShortLabel = (value: string): string => {
+  const shortLabels: Record<string, string> = {
+    '1': '1st',
+    '2': '2nd',
+    '3': '3rd',
+    '3-istem': '3rd i-stem',
+    '4': '4th',
+    '5': '5th',
+    '1-2': '1st/2nd',
+    indeclinable: 'Indeclinable',
+  };
+
+  return shortLabels[value] ?? formatEnumLabel(value);
+};
+
+export const formatDeclensionPhrase = (value: string): string =>
+  value === 'indeclinable' ? 'indeclinable' : `${value} declension`;

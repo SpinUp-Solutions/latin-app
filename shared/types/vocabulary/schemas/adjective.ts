@@ -16,4 +16,5 @@ export const AdjectiveSchema = BaseWordSchema.extend({
   degrees_table: DegreesTableSchema,
 });
 
+export type DegreesTable = z.infer<typeof DegreesTableSchema>;
 export type Adjective = z.infer<typeof AdjectiveSchema>;

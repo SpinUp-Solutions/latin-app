@@ -8,7 +8,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { MultiSelect } from '@/src/components/ui/multi-select';
 import { parseMultiFilterValue, serializeMultiFilterValue } from '@/src/utils/wordFilters';
 import { FormSelectionTable } from '../vocabulary/FormSelectionTable';
-import type { PronounType, PronounPerson } from '@/shared/types/vocabulary/schemas/enums';
+import {
+  AdjectiveDeclensionSchema,
+  NounDeclensionSchema,
+  type PronounType,
+  type PronounPerson,
+} from '@/shared/types/vocabulary/schemas/enums';
+import { formatDeclensionShortLabel } from '@/src/utils/schema-helpers';
 import type { FormParadigm, ParadigmConfig, ParadigmConfigs } from '@/src/types/exercises/paradigm';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import { useFormSelectionControls } from '@/src/hooks/useFormSelection';
@@ -42,6 +48,14 @@ interface MultiParadigmConfigSectionProps {
 
 const PRONOUN_PARADIGMS: FormParadigm[] = ['pronoun-personal', 'pronoun-gendered'];
 const NON_PRONOUN_PARADIGMS: FormParadigm[] = ['verb-conjugation', 'noun-declension', 'adjective-declension'];
+const NOUN_DECLENSION_OPTIONS = NounDeclensionSchema.options.map(value => ({
+  value,
+  label: formatDeclensionShortLabel(value),
+}));
+const ADJECTIVE_DECLENSION_OPTIONS = AdjectiveDeclensionSchema.options.map(value => ({
+  value,
+  label: formatDeclensionShortLabel(value),
+}));
 
 const getFormSelectionProps = (paradigm: FormParadigm) =>
   paradigm === 'pronoun-personal'
@@ -239,14 +253,7 @@ export const MultiParadigmConfigSection: React.FC<MultiParadigmConfigSectionProp
           <div>
             <Label className="text-sm">Declension</Label>
             <MultiSelect
-              options={[
-                { value: '1', label: '1st' },
-                { value: '2', label: '2nd' },
-                { value: '3', label: '3rd' },
-                { value: '3-istem', label: '3rd i-stem' },
-                { value: '4', label: '4th' },
-                { value: '5', label: '5th' },
-              ]}
+              options={NOUN_DECLENSION_OPTIONS}
               value={parseMultiFilterValue(filters.nounDeclension)}
               onChange={val => handleFilterChange('nounDeclension', val)}
               placeholder="All"
@@ -259,10 +266,7 @@ export const MultiParadigmConfigSection: React.FC<MultiParadigmConfigSectionProp
           <div>
             <Label className="text-sm">Declension</Label>
             <MultiSelect
-              options={[
-                { value: '1-2', label: '1st/2nd' },
-                { value: '3', label: '3rd' },
-              ]}
+              options={ADJECTIVE_DECLENSION_OPTIONS}
               value={parseMultiFilterValue(filters.adjectiveDeclension)}
               onChange={val => handleFilterChange('adjectiveDeclension', val)}
               placeholder="All"

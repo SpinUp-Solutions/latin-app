@@ -19,7 +19,7 @@ import {
   formatPrimaryAnswersDisplay,
   getAcceptedAnswersForMultipleValues,
   getAcceptedAnswersForStep,
-  getDisplayForm,
+  formatSingleFieldReadings,
   getHintForStep,
 } from '@/src/utils/exercises/formIdentificationHelpers';
 
@@ -96,11 +96,6 @@ export function createGeneratedFormIdentificationItems(
       const paths = prepareGeneratedFormIdentificationWord(exercise, word);
       if (!paths) return [];
 
-      const correctAnswerDisplay = paths.primary
-        .map(path => paths.steps.map(step => (path[step] ? getDisplayForm(step, path[step]!) : '')).join(','))
-        .filter(Boolean)
-        .join(';');
-
       return [
         {
           id: word.id,
@@ -111,7 +106,7 @@ export function createGeneratedFormIdentificationItems(
           selected_form: word.selected_form,
           hasSelectedForm: hasSelectedForm(word),
           steps: paths.steps,
-          correctAnswerDisplay,
+          correctAnswerDisplay: formatSingleFieldReadings(paths.steps, paths.primary),
           hint: word.definitions?.join('; '),
           primaryFormPaths: paths.primary,
           optionalFormPaths: paths.optional,
@@ -199,7 +194,6 @@ export function narrowFormIdentificationItem(
   item: FormIdentificationItem,
   previousAnswers: Record<string, string>
 ): FormIdentificationItem {
-  // Nothing to narrow yet; test deliveries also strip the paths from their items.
   if (Object.keys(previousAnswers).length === 0) return item;
   const primaryFormPaths = filterPathsByPreviousAnswers(item.primaryFormPaths, previousAnswers);
   const optionalFormPaths = filterPathsByPreviousAnswers(item.optionalFormPaths, previousAnswers);

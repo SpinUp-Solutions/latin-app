@@ -6,7 +6,14 @@ import { AdminSearchInput } from '@/src/components/admin/shell';
 import { Button } from '@/src/components/ui/button';
 import { cn } from '@/src/lib/utils';
 import { VocabularyFilters } from '@/src/types/admin-vocabulary';
-import type { WordType } from '@/shared/types/vocabulary/schemas/enums';
+import {
+  AdjectiveDeclensionSchema,
+  NounDeclensionSchema,
+  type AdjectiveDeclension,
+  type NounDeclension,
+  type WordType,
+} from '@/shared/types/vocabulary/schemas/enums';
+import { formatDeclensionShortLabel } from '@/src/utils/schema-helpers';
 
 interface VocabularyFiltersProps {
   filters: VocabularyFilters;
@@ -34,6 +41,26 @@ const CORE_TYPE_OPTIONS: { value: WordType | null; label: string; chip: string }
   { value: 'core', label: 'Core', chip: 'Core only' },
   { value: 'non-core', label: 'Non-Core', chip: 'Non-Core only' },
 ];
+
+const NOUN_DECLENSION_OPTIONS = NounDeclensionSchema.options.map(value => ({
+  value,
+  label: formatDeclensionShortLabel(value),
+}));
+
+const ADJECTIVE_DECLENSION_OPTIONS = AdjectiveDeclensionSchema.options.map(value => ({
+  value,
+  label: formatDeclensionShortLabel(value),
+}));
+
+function toggleMultiDeclension<T extends string>(
+  current: T[] | 'all',
+  target: T,
+  allValues: readonly T[]
+): T[] | 'all' {
+  const selected = current === 'all' ? [] : current;
+  const next = selected.includes(target) ? selected.filter(value => value !== target) : [...selected, target];
+  return next.length === 0 || next.length === allValues.length ? 'all' : next;
+}
 
 /** Whether the filters were left open, remembered per viewer; storage can be unavailable. */
 const EXPANDED_KEY = 'vocabulary-filters-expanded';
@@ -86,7 +113,17 @@ export const VocabularyFiltersComponent: React.FC<VocabularyFiltersProps> = ({
 
   const wordType = WORD_TYPE_OPTIONS.find(option => option.value === filters.wordType);
   const coreType = CORE_TYPE_OPTIONS.find(option => option.value === filters.coreType);
-  const activeCount = (filters.wordType !== 'all' ? 1 : 0) + (filters.coreType !== null ? 1 : 0);
+  const nounDeclension = filters.nounDeclension ?? 'all';
+  const adjectiveDeclension = filters.adjectiveDeclension ?? 'all';
+  const activeNounDeclension =
+    filters.wordType === 'noun' && nounDeclension !== 'all' && nounDeclension.length > 0 ? nounDeclension : null;
+  const activeAdjectiveDeclension =
+    filters.wordType === 'adjective' && adjectiveDeclension !== 'all' && adjectiveDeclension.length > 0
+      ? adjectiveDeclension
+      : null;
+  const activeDeclension = activeNounDeclension ?? activeAdjectiveDeclension;
+  const activeCount =
+    (filters.wordType !== 'all' ? 1 : 0) + (filters.coreType !== null ? 1 : 0) + (activeDeclension !== null ? 1 : 0);
   const hasActiveFilters = activeCount > 0 || filters.search !== '';
 
   return (
@@ -138,7 +175,13 @@ export const VocabularyFiltersComponent: React.FC<VocabularyFiltersProps> = ({
                     key={option.value}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => onFiltersChange({ wordType: option.value })}
+                    onClick={() =>
+                      onFiltersChange({
+                        wordType: option.value,
+                        nounDeclension: 'all',
+                        adjectiveDeclension: 'all',
+                      })
+                    }
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm transition-colors',
                       selected ? 'bg-roman-red text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
@@ -154,6 +197,70 @@ export const VocabularyFiltersComponent: React.FC<VocabularyFiltersProps> = ({
               })}
             </div>
           </fieldset>
+
+          {(filters.wordType === 'noun' || filters.wordType === 'adjective') && (
+            <fieldset>
+              <legend className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Declension</legend>
+              <div className="flex flex-wrap gap-1.5">
+                {(() => {
+                  const isNoun = filters.wordType === 'noun';
+                  const options = isNoun ? NOUN_DECLENSION_OPTIONS : ADJECTIVE_DECLENSION_OPTIONS;
+                  const currentValue = isNoun ? nounDeclension : adjectiveDeclension;
+                  const isAll = currentValue === 'all' || currentValue.length === 0;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={isAll}
+                        onClick={() =>
+                          onFiltersChange(isNoun ? { nounDeclension: 'all' } : { adjectiveDeclension: 'all' })
+                        }
+                        className={cn(
+                          'inline-flex items-center rounded-full px-3 py-1 text-sm transition-colors',
+                          isAll ? 'bg-roman-red text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        )}>
+                        All
+                      </button>
+                      {options.map(option => {
+                        const selected = !isAll && (currentValue as readonly string[]).includes(option.value);
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() =>
+                              onFiltersChange(
+                                isNoun
+                                  ? {
+                                      nounDeclension: toggleMultiDeclension(
+                                        nounDeclension,
+                                        option.value as NounDeclension,
+                                        NounDeclensionSchema.options
+                                      ),
+                                    }
+                                  : {
+                                      adjectiveDeclension: toggleMultiDeclension(
+                                        adjectiveDeclension,
+                                        option.value as AdjectiveDeclension,
+                                        AdjectiveDeclensionSchema.options
+                                      ),
+                                    }
+                              )
+                            }
+                            className={cn(
+                              'inline-flex items-center rounded-full px-3 py-1 text-sm transition-colors',
+                              selected ? 'bg-roman-red text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                            )}>
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+              </div>
+            </fieldset>
+          )}
 
           <fieldset>
             <legend className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Core / Non-Core</legend>
@@ -195,7 +302,22 @@ export const VocabularyFiltersComponent: React.FC<VocabularyFiltersProps> = ({
         activeCount > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 px-1">
             {wordType && wordType.value !== 'all' && (
-              <FilterChip label={wordType.label} onRemove={() => onFiltersChange({ wordType: 'all' })} />
+              <FilterChip
+                label={wordType.label}
+                onRemove={() =>
+                  onFiltersChange({ wordType: 'all', nounDeclension: 'all', adjectiveDeclension: 'all' })
+                }
+              />
+            )}
+            {activeDeclension && (
+              <FilterChip
+                label={`Declension: ${activeDeclension.map(formatDeclensionShortLabel).join(', ')}`}
+                onRemove={() =>
+                  onFiltersChange(
+                    filters.wordType === 'noun' ? { nounDeclension: 'all' } : { adjectiveDeclension: 'all' }
+                  )
+                }
+              />
             )}
             {coreType && coreType.value !== null && (
               <FilterChip label={coreType.chip} onRemove={() => onFiltersChange({ coreType: null })} />

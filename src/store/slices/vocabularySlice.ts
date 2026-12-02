@@ -9,6 +9,8 @@ const initialState: VocabularyState = {
   filters: {
     wordType: 'all',
     coreType: null,
+    nounDeclension: 'all',
+    adjectiveDeclension: 'all',
     search: '',
   },
 };
@@ -18,7 +20,13 @@ const vocabularySlice = createSlice({
   initialState,
   reducers: {
     updateFilters: (state, action: PayloadAction<Partial<VocabularyState['filters']>>) => {
-      state.filters = { ...state.filters, ...action.payload };
+      const nextWordType = action.payload.wordType;
+      const wordTypeChanged = nextWordType !== undefined && nextWordType !== state.filters.wordType;
+      state.filters = {
+        ...state.filters,
+        ...(wordTypeChanged ? { nounDeclension: 'all' as const, adjectiveDeclension: 'all' as const } : {}),
+        ...action.payload,
+      };
     },
     resetFilters: state => {
       state.filters = initialState.filters;

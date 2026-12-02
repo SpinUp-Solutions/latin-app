@@ -4,7 +4,7 @@ import { Badge } from '@/src/components/ui/badge';
 import { ChevronDown, ChevronRight, Volume2, List, ChevronUp, Trash2 } from 'lucide-react';
 import { VocabularyWordWithId } from '@/src/types/vocabulary/index';
 import { isVerb } from '@/src/utils/vocabUtils';
-import { formatEnumLabel } from '@/src/utils/schema-helpers';
+import { formatDeclensionBadge, formatEnumLabel } from '@/src/utils/schema-helpers';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -153,7 +153,7 @@ export const WordCard: React.FC<WordCardProps> = ({
 
               {word.part_of_speech === 'noun' && word.declension && (
                 <Badge variant="outline" className="text-xs">
-                  Declension {word.declension}
+                  {formatDeclensionBadge(word.declension)}
                 </Badge>
               )}
 
@@ -165,7 +165,7 @@ export const WordCard: React.FC<WordCardProps> = ({
 
               {word.part_of_speech === 'adjective' && word.declension && (
                 <Badge variant="outline" className="text-xs">
-                  Declension {word.declension}
+                  {formatDeclensionBadge(word.declension)}
                 </Badge>
               )}
             </div>
@@ -220,7 +220,8 @@ export const WordCard: React.FC<WordCardProps> = ({
                   )}
                   {word.part_of_speech === 'noun' && word.declension && (
                     <span>
-                      <strong>Declension:</strong> {word.declension}
+                      <strong>Declension:</strong>{' '}
+                      {word.declension === 'indeclinable' ? 'Indeclinable' : word.declension}
                     </span>
                   )}
                   {word.part_of_speech === 'verb' && word.conjugation && (
@@ -230,7 +231,8 @@ export const WordCard: React.FC<WordCardProps> = ({
                   )}
                   {word.part_of_speech === 'adjective' && word.declension && (
                     <span>
-                      <strong>Declension:</strong> {word.declension}
+                      <strong>Declension:</strong>{' '}
+                      {word.declension === 'indeclinable' ? 'Indeclinable' : word.declension}
                     </span>
                   )}
                   {word.part_of_speech === 'verb' && word.is_deponent && (
