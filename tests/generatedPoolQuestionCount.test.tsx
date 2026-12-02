@@ -331,7 +331,7 @@ describe('saved pool count compatibility', () => {
   });
 });
 
-it('previews the compact noun reading once when a second cell has the same answer', () => {
+it('previews one required indeclinable reading and the optional case reading', () => {
   mockEditingContent = {
     ...formExercise,
     data: {
@@ -357,5 +357,5 @@ it('previews the compact noun reading once when a second cell has the same answe
   };
   render(<GeneratedFormIdentificationEditor />);
   expect(screen.getByText('Answer:').parentElement).toHaveTextContent(/^Answer: indeclinable,n$/);
-  expect(screen.queryByText('Optional:')).not.toBeInTheDocument();
+  expect(screen.getByText('Optional:').parentElement).toHaveTextContent(/^Optional: indeclinable,acc,s,n$/);
 });
