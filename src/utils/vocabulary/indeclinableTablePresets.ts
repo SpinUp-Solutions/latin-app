@@ -4,7 +4,6 @@ import {
   type AdjectiveDeclensionTable,
   type DeclensionNumberForms,
   type DeclensionTable,
-  type GenderForms,
 } from '@/shared/types/vocabulary/schemas/declension';
 import { DegreesTableSchema, type DegreesTable } from '@/shared/types/vocabulary/schemas/adjective';
 import { buildEmptyFromSchema } from '@/src/utils/schema-defaults';
@@ -34,45 +33,48 @@ export function parseIndeclinableSurfaceForms(word: string, alternateForm?: stri
   return [...new Set([...splitForms(word), ...splitForms(alternateForm)])];
 }
 
-const cellForms = (forms: string[], include: boolean): string[] | null =>
-  include && forms.length > 0 ? [...forms] : null;
+function fillNumberForms(
+  existing: DeclensionNumberForms | undefined,
+  forms: string[],
+  singular: boolean,
+  plural: boolean
+): DeclensionNumberForms {
+  return {
+    singular: singular ? [...forms] : (existing?.singular ?? null),
+    plural: plural ? [...forms] : (existing?.plural ?? null),
+  };
+}
 
-const numberForms = (forms: string[], singular: boolean, plural: boolean): DeclensionNumberForms => ({
-  singular: cellForms(forms, singular),
-  plural: cellForms(forms, plural),
-});
-
-const genderForms = (forms: string[], singular: boolean, plural: boolean): GenderForms => ({
-  masculine: numberForms(forms, singular, plural),
-  feminine: numberForms(forms, singular, plural),
-  neuter: numberForms(forms, singular, plural),
-});
-
-export function buildIndeclinableNounTable(forms: string[], preset: IndeclinableNounPreset): DeclensionTable {
-  const table = buildEmptyFromSchema(DeclensionTableSchema) as DeclensionTable;
-  if (preset === 'clear' || forms.length === 0) return table;
-
-  const cases = preset === 'nom-acc-sg' ? NOM_ACC_CASES : NON_LOCATIVE_CASES;
-  const includePlural = preset === 'all';
-
-  for (const grammaticalCase of cases) {
-    table[grammaticalCase] = numberForms(forms, true, includePlural);
+export function buildIndeclinableNounTable(
+  forms: string[],
+  preset: IndeclinableNounPreset,
+  existing?: Partial<DeclensionTable>
+): DeclensionTable {
+  const empty = buildEmptyFromSchema(DeclensionTableSchema) as DeclensionTable;
+  if (preset === 'clear') return empty;
+  const table = { ...empty, ...existing };
+  if (!forms.length) return table;
+  for (const grammaticalCase of preset === 'nom-acc-sg' ? NOM_ACC_CASES : NON_LOCATIVE_CASES) {
+    table[grammaticalCase] = fillNumberForms(table[grammaticalCase], forms, true, preset === 'all');
   }
   return table;
 }
 
 export function buildIndeclinableAdjectivePositiveTable(
   forms: string[],
-  preset: IndeclinableAdjectivePreset
+  preset: IndeclinableAdjectivePreset,
+  existing?: Partial<AdjectiveDeclensionTable>
 ): AdjectiveDeclensionTable {
-  const table = buildEmptyFromSchema(AdjectiveDeclensionTableSchema) as AdjectiveDeclensionTable;
-  if (preset === 'clear' || forms.length === 0) return table;
-
-  const includeSingular = preset === 'all' || preset === 'singular';
-  const includePlural = preset === 'all' || preset === 'plural';
-
+  const empty = buildEmptyFromSchema(AdjectiveDeclensionTableSchema) as AdjectiveDeclensionTable;
+  if (preset === 'clear') return empty;
+  const table = { ...empty, ...existing };
+  if (!forms.length) return table;
   for (const grammaticalCase of NON_LOCATIVE_CASES) {
-    table[grammaticalCase] = genderForms(forms, includeSingular, includePlural);
+    const row = { ...table[grammaticalCase] };
+    for (const gender of ['masculine', 'feminine', 'neuter'] as const) {
+      row[gender] = fillNumberForms(row[gender], forms, preset !== 'plural', preset !== 'singular');
+    }
+    table[grammaticalCase] = row;
   }
   return table;
 }
@@ -86,7 +88,7 @@ export function buildIndeclinableAdjectiveDegreesTable(
   const emptyDegrees = buildEmptyFromSchema(DegreesTableSchema) as DegreesTable;
   const existing = existingTable && typeof existingTable === 'object' ? (existingTable as Partial<DegreesTable>) : {};
   return {
-    positive: buildIndeclinableAdjectivePositiveTable(forms, preset),
+    positive: buildIndeclinableAdjectivePositiveTable(forms, preset, existing.positive),
     comparative: existing.comparative ?? emptyDegrees.comparative,
     superlative: existing.superlative ?? emptyDegrees.superlative,
   };

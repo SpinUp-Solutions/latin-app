@@ -1,6 +1,6 @@
 import React from 'react';
 import { configureStore } from '@reduxjs/toolkit';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const mockBaseQuery = jest.fn();
@@ -104,6 +104,9 @@ describe('indeclinable editor quick-fill presets', () => {
     render(<WordEditPanel word={nihil} onSave={onSave} updating={false} />);
 
     expect(screen.getByText(/Quick-fill indeclinable forms/)).toBeInTheDocument();
+    const genitiveRow = screen.getByRole('row', { name: /Genitive/i });
+    fireEvent.doubleClick(within(genitiveRow).getAllByTitle('Double-click to edit')[0]);
+    fireEvent.change(screen.getByPlaceholderText('Enter value...'), { target: { value: 'nihilī' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fill Nom & Acc Sg' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
@@ -117,8 +120,36 @@ describe('indeclinable editor quick-fill presets', () => {
     expect(payload.genitive_singular).toBeNull();
     expect(payload.declension_table.nominative.singular).toEqual(['nihil', 'nīl']);
     expect(payload.declension_table.accusative.singular).toEqual(['nihil', 'nīl']);
-    expect(payload.declension_table.genitive.singular).toBeNull();
+    expect(payload.declension_table.genitive.singular).toEqual(['nihilī']);
     expect(payload.declension_table.nominative.plural).toBeNull();
+  });
+
+  it('keeps the authored plural mīlia when filling only singular mīlle', async () => {
+    const onSave = jest.fn(async (_updates: unknown) => true);
+    const positive = buildIndeclinableAdjectivePositiveTable([], 'clear');
+    positive.nominative.neuter.plural = ['mīlia'];
+    const word = makeAdjectiveWord({
+      word: 'mīlle',
+      degrees_table: {
+        positive,
+        comparative: buildIndeclinableAdjectivePositiveTable([], 'clear'),
+        superlative: buildIndeclinableAdjectivePositiveTable([], 'clear'),
+      },
+    });
+    render(<WordEditPanel word={word} onSave={onSave} updating={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fill Positive (Singular Only)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          degrees_table: expect.objectContaining({
+            positive: expect.objectContaining({
+              nominative: expect.objectContaining({ neuter: { singular: ['mīlle'], plural: ['mīlia'] } }),
+            }),
+          }),
+        })
+      )
+    );
   });
 
   it('fills adjective positive presets while preserving declined comparative and superlative tables', async () => {

@@ -1,5 +1,5 @@
 import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
-import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
+import type { FormIdentificationItem, FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import { normalizeAnswer } from './helpers';
 import {
   CaseSchema,
@@ -151,6 +151,24 @@ export function deduplicatePathsBySteps(
     seen.add(key);
     return true;
   });
+}
+
+/** In a comma-separated reading, one indeclinable answer covers all invariant fields. */
+export function compactReadingSteps(steps: FormIdentificationStep[], path: Record<string, string | undefined>) {
+  const firstInvariant = steps.find(step => path[step] === 'indeclinable');
+  return steps.filter(step => step === firstInvariant || path[step] !== 'indeclinable');
+}
+
+/** Each group occupies one answer slot, regardless of how many readings it accepts. */
+export function requiredReadingGroups(
+  primary: FormIdentificationItem['primaryFormPaths'],
+  alternatives: FormIdentificationItem['formPathAlternatives']
+) {
+  const groups = primary.map(path => [path]);
+  for (const { primaryIndex, readings } of alternatives ?? []) {
+    groups[primaryIndex]?.push(...readings);
+  }
+  return groups;
 }
 
 export function extractStepValuesFromPaths(
@@ -443,7 +461,24 @@ export const getDisplayForm = (step: FormIdentificationStep, value: string): str
   return variants ? variants[variants.length - 1] : value;
 };
 
-export const getHintForStep = (word: ExerciseWordResponse, step: FormIdentificationStep): string | undefined => {
+export function getIndeclinableHint(
+  paths: FormIdentificationItem['primaryFormPaths'],
+  steps: FormIdentificationStep[],
+  singleField = false
+): string | undefined {
+  if (!paths.some(path => steps.some(step => path[step] === 'indeclinable'))) return undefined;
+  return singleField
+    ? 'You can enter “indecl.” once for the indeclinable parts of a reading.'
+    : 'You can enter “indecl.” for an indeclinable reading of this step.';
+}
+
+export const getHintForStep = (
+  word: ExerciseWordResponse,
+  step: FormIdentificationStep,
+  paths: FormIdentificationItem['primaryFormPaths'] = []
+): string | undefined => {
+  const hint = getIndeclinableHint(paths, [step]);
+  if (hint) return hint;
   if (word.definitions && word.definitions.length > 0) {
     return word.definitions.join('; ');
   }

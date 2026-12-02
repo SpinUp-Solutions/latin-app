@@ -21,9 +21,12 @@ import { NounSchema, AdjectiveSchema, VocabularyWordSchema } from '@/shared/type
 import { GeneratedExercisePreviewRequestSchema } from '@/src/lib/tests/generated-preview-schema';
 import { collectGeneratedExerciseWords } from '@/src/lib/tests/generated-word-composition.server';
 import {
+  createGeneratedExerciseItems,
   createGeneratedFormIdentificationItems,
   narrowFormIdentificationItem,
 } from '@/src/lib/tests/generated-exercises';
+import { sanitizeTestDeliveryState } from '@/src/lib/tests/delivery';
+import { scoreGeneratedFormIdentificationItems } from '@/src/lib/tests/grading';
 import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/utils/exercises/formIdentificationHelpers';
 import {
   scoreSingleFieldFormIdentificationAnswer,
@@ -365,11 +368,101 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
       [fasWord]
     ) as SingleFieldFormIdentificationItem[];
     expect(singleItem.primaryFormPaths).toHaveLength(1);
-    expect(singleItem.correctAnswerDisplay).toBe('indeclinable,indeclinable,indeclinable,n');
+    expect(singleItem.correctAnswerDisplay).toBe('indeclinable,n');
+    expect(scoreSingleFieldFormIdentificationAnswer('indecl., n', singleItem).earnedUnits).toBe(4);
+    expect(scoreSingleFieldFormIdentificationAnswer('indecl.', singleItem).earnedUnits).toBeLessThan(4);
     expect(scoreSingleFieldFormIdentificationAnswer('indecl, indecl., ind, neut', singleItem)).toEqual({
       earnedUnits: 4,
       availableUnits: 4,
     });
+  });
+
+  it.each(['step-by-step', 'multi-answer', 'single-field'] as const)(
+    'grades one coherent reading or the shortcut for fās in %s mode',
+    mode => {
+      const exercise = makeFormIdExercise({
+        paradigm: 'noun-declension',
+        steps: ['case', 'number'],
+        selectedCellPaths: ['nominative.singular', 'accusative.singular'],
+        mode: mode === 'single-field' ? mode : 'step-by-step',
+        requireAllPrimaryAnswers: mode === 'multi-answer',
+      });
+      const word: ExerciseWordResponse = {
+        id: 'fas',
+        root_word: 'fās',
+        dictionary_entry: null,
+        form_path: { case: 'accusative', number: 'singular' },
+        selected_form: 'fās',
+        part_of_speech: 'noun',
+        declension: 'indeclinable',
+        primary_form_paths: [
+          { case: 'nominative', number: 'singular' },
+          { case: 'accusative', number: 'singular' },
+        ],
+      };
+      function grade(parts: string[], entry = word) {
+        const items = createGeneratedExerciseItems(exercise, [entry]).filter(item => 'wordId' in item);
+        expect(items).toHaveLength(mode === 'single-field' ? 1 : 2);
+        for (const item of items) {
+          expect(item.primaryFormPaths).toHaveLength(1);
+          if ('expectedAnswerCount' in item) expect(item.expectedAnswerCount).toBe(1);
+          expect(item.hint).toContain('indecl.');
+        }
+        const delivery = sanitizeTestDeliveryState({
+          versionId: 'v1', pages: [], resolvedExercises: { [exercise.id]: { items } },
+        });
+        for (const prompt of delivery.resolvedExercises[exercise.id].items) {
+          expect(prompt).toMatchObject({ expectedAnswerCount: 1 });
+          expect(prompt).not.toHaveProperty('formPathAlternatives');
+        }
+        const answers = Object.fromEntries(
+          items.map((item, index) => [item.id, mode === 'single-field' ? parts.join(', ') : parts[index]])
+        );
+        return scoreGeneratedFormIdentificationItems(exercise, answers, items).reduce(
+          (sum, [, score]) => sum + score.earnedUnits,
+          0
+        );
+      }
+      expect(grade(['acc', 'sg'])).toBe(1);
+      expect(grade(['indecl.', 'indecl'])).toBe(1);
+      if (mode === 'single-field') expect(grade(['indecl.'])).toBe(1);
+      expect(grade(['acc', 'pl'])).toBeLessThan(1);
+      const withOptionalPlural = { ...word, optional_form_paths: [{ case: 'nominative', number: 'plural' }] };
+      expect(grade(['nom', 'pl'], withOptionalPlural)).toBe(1);
+      expect(grade(['acc', 'pl'], withOptionalPlural)).toBeLessThan(1);
+    }
+  );
+
+  it.each([true, false])('keeps a same-spelling comparative reading (required = %s)', required => {
+    const exercise = makeFormIdExercise({
+      paradigm: 'adjective-declension',
+      steps: ['degree', 'case', 'number'],
+      mode: 'single-field',
+      selectedCellPaths: ['positive.nominative.masculine.singular'],
+    });
+    const positive = { degree: 'positive', case: 'nominative', number: 'singular', gender: 'masculine' };
+    const comparative = { ...positive, degree: 'comparative', case: 'accusative', number: 'plural' };
+    const items = createGeneratedExerciseItems(exercise, [
+      {
+        id: 'adj',
+        root_word: 'nēquam',
+        dictionary_entry: null,
+        form_path: positive,
+        selected_form: 'nēquam',
+        part_of_speech: 'adjective',
+        declension: 'indeclinable',
+        primary_form_paths: required ? [positive, comparative] : [positive],
+        optional_form_paths: required ? [] : [comparative],
+      },
+    ]).filter(item => 'wordId' in item);
+    expect(items).toHaveLength(1);
+    expect(items[0].primaryFormPaths).toHaveLength(required ? 2 : 1);
+    expect(required ? items[0].primaryFormPaths : items[0].optionalFormPaths).toContainEqual(comparative);
+    const grade = (answer: string) =>
+      scoreGeneratedFormIdentificationItems(exercise, { adj: answer }, items)[0][1].earnedUnits;
+    expect(grade('pos, indecl.; comp, acc, pl')).toBe(1);
+    expect(grade('pos, indecl.')).toBe(required ? 0.5 : 1);
+    expect(grade('pos, indecl.; comp, indecl.')).toBeLessThan(1);
   });
 
   it('collapses 36-cell frūgī and 18-cell quattuor to 1 path instead of 36 or 18 answers', () => {
@@ -405,7 +498,7 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
 
     expect(singleItem.primaryFormPaths).toHaveLength(1);
     expect(singleItem.optionalFormPaths).toEqual([]);
-    expect(singleItem.correctAnswerDisplay).toBe('indeclinable,pos,indeclinable,indeclinable,indeclinable');
+    expect(singleItem.correctAnswerDisplay).toBe('indeclinable,pos');
     expect(scoreSingleFieldFormIdentificationAnswer('indecl, pos, indecl, indecl, indecl', singleItem)).toEqual({
       earnedUnits: 5,
       availableUnits: 5,
@@ -449,7 +542,7 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
       nihiliWord,
     ]) as SingleFieldFormIdentificationItem[];
 
-    expect(nilItem.correctAnswerDisplay).toBe('indeclinable,indeclinable,indeclinable,n');
+    expect(nilItem.correctAnswerDisplay).toBe('indeclinable,n');
     expect(nihiliItem.correctAnswerDisplay).toBe('indeclinable,gen,s,n');
     expect(scoreSingleFieldFormIdentificationAnswer('indecl, gen, sg, n', nihiliItem)).toEqual({
       earnedUnits: 4,
@@ -510,7 +603,7 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
       miliaPl,
     ]) as SingleFieldFormIdentificationItem[];
 
-    expect(posItem.correctAnswerDisplay).toBe('indeclinable,pos,indeclinable,indeclinable,indeclinable');
+    expect(posItem.correctAnswerDisplay).toBe('indeclinable,pos');
     expect(compItem.correctAnswerDisplay).toBe('indeclinable,comp,m,s,nom');
     expect(miliaItem.correctAnswerDisplay).toBe('indeclinable,pos,n,p,nom');
   });

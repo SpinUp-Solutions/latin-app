@@ -1,3 +1,4 @@
+import type { FormIdentificationItem } from '@/src/types/exercises/schemas/form-identification';
 import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
 import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises';
 import type { PartOfSpeech, PronounPerson, PronounType } from '@/shared/types/vocabulary/schemas/enums';
@@ -12,17 +13,18 @@ import {
 import { stripMacrons } from '@/src/utils/exercises/helpers';
 import { parseIndeclinableSurfaceForms } from '@/src/utils/vocabulary/indeclinableTablePresets';
 
+type FormPath = FormIdentificationItem['primaryFormPaths'][number];
+
 export interface PreparedFormIdentificationWord {
   steps: ReturnType<typeof getAnswerableStepsForWord>;
-  primary: Array<Record<string, string | undefined>>;
-  optional: Array<Record<string, string | undefined>>;
+  primary: FormPath[];
+  optional: FormPath[];
+  formPathAlternatives?: FormIdentificationItem['formPathAlternatives'];
 }
 
 const getPaths = (word: ExerciseWordResponse) => ({
-  primary: (word.primary_form_paths || (word.form_path ? [word.form_path] : [])) as Array<
-    Record<string, string | undefined>
-  >,
-  optional: (word.optional_form_paths || []) as Array<Record<string, string | undefined>>,
+  primary: word.primary_form_paths || (word.form_path ? [word.form_path] : []),
+  optional: word.optional_form_paths || [],
 });
 
 /**
@@ -30,41 +32,19 @@ const getPaths = (word: ExerciseWordResponse) => ({
  * (e.g. fās, frūgī, quattuor, positive nēquam, nīl, pote), and false for declined forms stored in
  * the same table (e.g. comparative/superlative nēquior/nēquissimus, oblique nihilī/nihilō, plural mīlia).
  */
-function isInvariantIndeclinableForm(
-  word: ExerciseWordResponse,
-  paths: Array<Record<string, string | undefined>>
-): boolean {
+function isInvariantIndeclinableForm(word: ExerciseWordResponse): boolean {
   if ((word.part_of_speech !== 'noun' && word.part_of_speech !== 'adjective') || word.declension !== 'indeclinable') {
     return false;
   }
-  if (
-    word.part_of_speech === 'adjective' &&
-    paths.length > 0 &&
-    paths.every(path => Boolean(path.degree) && path.degree !== 'positive')
-  ) {
-    return false;
-  }
-
-  const selectedKey = stripMacrons(word.selected_form || '').toLowerCase().trim();
+  const selectedKey = stripMacrons(word.selected_form || '')
+    .toLowerCase()
+    .trim();
   if (!selectedKey) return false;
 
   const headwordForms = parseIndeclinableSurfaceForms(word.root_word || '', word.alternate_form).map(form =>
     stripMacrons(form).toLowerCase().trim()
   );
   return headwordForms.includes(selectedKey);
-}
-
-function collapseInvariantIndeclinablePaths(
-  word: ExerciseWordResponse,
-  paths: Array<Record<string, string | undefined>>
-): Array<Record<string, string | undefined>> {
-  return paths.map(path => ({
-    ...path,
-    declension: 'indeclinable',
-    case: 'indeclinable',
-    number: 'indeclinable',
-    ...(word.part_of_speech === 'adjective' ? { gender: 'indeclinable' } : {}),
-  }));
 }
 
 /**
@@ -120,27 +100,53 @@ export function prepareGeneratedFormIdentificationWord(
     return null;
   }
 
-  if (isInvariantIndeclinableForm(word, enrichedPrimary)) {
-    const collapsed = collapseInvariantIndeclinablePaths(word, enrichedPrimary);
-    const primary = deduplicatePathsBySteps(collapsed, steps);
-    if (primary.length === 0) return null;
-    return {
-      steps,
-      primary,
-      optional: [],
-    };
-  }
-
   const enrichedOptional = enrichPathsWithSteps(paths.optional, word, steps).filter(path =>
     steps.every(step => Boolean(path[step]))
   );
 
-  const primary = deduplicatePathsBySteps(enrichedPrimary, steps);
-  if (primary.length === 0) return null;
+  if (enrichedPrimary.length === 0) return null;
+  if (!isInvariantIndeclinableForm(word)) {
+    return {
+      steps,
+      primary: deduplicatePathsBySteps(enrichedPrimary, steps),
+      optional: deduplicatePathsBySteps(enrichedOptional, steps),
+    };
+  }
 
+  const canonical = (path: FormPath): FormPath =>
+    path.degree && path.degree !== 'positive'
+      ? path
+      : {
+          ...path,
+          declension: 'indeclinable',
+          case: 'indeclinable',
+          number: 'indeclinable',
+          ...(word.part_of_speech === 'adjective' ? { gender: 'indeclinable' } : {}),
+        };
+  const primary = deduplicatePathsBySteps(enrichedPrimary.map(canonical), steps);
+  const optional: FormPath[] = [];
+  const readingsBySlot = new Map<number, FormPath[]>();
+  for (const reading of [...enrichedPrimary, ...enrichedOptional]) {
+    const answer = canonical(reading);
+    const hasAlternative = steps.some(step => reading[step] !== answer[step]);
+    const slot = primary.findIndex(path => steps.every(step => path[step] === answer[step]));
+    if (slot < 0) {
+      optional.push(answer);
+      if (hasAlternative) optional.push(reading);
+    } else if (hasAlternative) {
+      const alternatives = readingsBySlot.get(slot) ?? [];
+      alternatives.push(reading);
+      readingsBySlot.set(slot, alternatives);
+    }
+  }
+  const formPathAlternatives = Array.from(readingsBySlot, ([primaryIndex, readings]) => ({
+    primaryIndex,
+    readings: deduplicatePathsBySteps(readings, steps),
+  }));
   return {
     steps,
     primary,
-    optional: deduplicatePathsBySteps(enrichedOptional, steps),
+    optional: deduplicatePathsBySteps(optional, steps),
+    ...(formPathAlternatives.length ? { formPathAlternatives } : {}),
   };
 }

@@ -615,19 +615,14 @@ const WordEditor: React.FC<WordEditPanelProps> = ({
   const indeclinableSurfaceForms = parseIndeclinableSurfaceForms(watchedWord || '', watchedValues.alternate_form);
 
   const handleApplyNounPreset = (preset: IndeclinableNounPreset) => {
-    setTable(buildIndeclinableNounTable(indeclinableSurfaceForms, preset) as unknown as TableData);
-    setEditingCell(null);
-    setEditingCellValue('');
+    handleCellEditSave();
+    setTable(previous => buildIndeclinableNounTable(indeclinableSurfaceForms, preset, previous));
     setTableErrors([]);
   };
 
   const handleApplyAdjectivePreset = (preset: IndeclinableAdjectivePreset) => {
-    setTable(
-      previous =>
-        buildIndeclinableAdjectiveDegreesTable(previous, indeclinableSurfaceForms, preset) as unknown as TableData
-    );
-    setEditingCell(null);
-    setEditingCellValue('');
+    handleCellEditSave();
+    setTable(previous => buildIndeclinableAdjectiveDegreesTable(previous, indeclinableSurfaceForms, preset));
     setTableErrors([]);
   };
   // The page checks a new word against the vocabulary as its headword is typed, before the AI or the admin
