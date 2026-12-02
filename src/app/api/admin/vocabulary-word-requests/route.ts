@@ -9,7 +9,7 @@ import {
   VocabularyWordRequestStatus,
 } from '@/shared/types/vocabulary/requests';
 import { buildDraftVocabularyWord } from '@/src/utils/vocabulary-request-drafts';
-import { requestCollection, serializeRequestSnapshot, cleanForFirestore } from './utils';
+import { requestCollection, serializeRequestSnapshot, cleanForFirestore, listRequestPage } from './utils';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,14 +33,7 @@ const CandidateSchema = z.object({
 });
 
 const statusSet = new Set<string>(VOCABULARY_WORD_REQUEST_STATUSES);
-
-const requestUpdatedAt = (value: { updatedAt?: string; createdAt?: string }): number => {
-  const updatedAt = Date.parse(value.updatedAt || '');
-  if (!Number.isNaN(updatedAt)) return updatedAt;
-
-  const createdAt = Date.parse(value.createdAt || '');
-  return Number.isNaN(createdAt) ? 0 : createdAt;
-};
+const PageSchema = z.coerce.number().int().min(0).default(0);
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
@@ -51,12 +44,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       ? (statusParam as VocabularyWordRequestStatus)
       : 'pending';
 
-    const snapshot = await requestCollection().where('status', '==', status).limit(100).get();
-    const requests = snapshot.docs
-      .map(doc => serializeRequestSnapshot(doc))
-      .sort((a, b) => requestUpdatedAt(b) - requestUpdatedAt(a));
+    const page = PageSchema.parse(searchParams.get('page') ?? undefined);
 
-    return NextResponse.json({ success: true, data: { requests } });
+    return NextResponse.json({ success: true, data: await listRequestPage(status, page) });
   } catch (error) {
     return routeErrorResponse(error, 'fetch vocabulary word requests');
   }

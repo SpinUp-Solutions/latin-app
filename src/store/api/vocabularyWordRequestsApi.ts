@@ -3,6 +3,7 @@ import { WORD_HEADWORDS_TAG } from './tags';
 import type {
   RootWordCandidate,
   VocabularyWordRequest,
+  VocabularyWordRequestPage,
   VocabularyWordRequestStatus,
 } from '@/shared/types/vocabulary/requests';
 import type { CostBreakdown, AIAutocompleteResponse } from '@/shared/openai/types';
@@ -15,13 +16,17 @@ interface ApiResponse<T> {
 
 export const vocabularyWordRequestsApi = appApi.injectEndpoints({
   endpoints: builder => ({
-    getVocabularyWordRequests: builder.query<VocabularyWordRequest[], { status?: VocabularyWordRequestStatus }>({
-      query: ({ status = 'pending' } = {}) => `/admin/vocabulary-word-requests?status=${status}`,
-      transformResponse: (response: ApiResponse<{ requests: VocabularyWordRequest[] }>) => response.data.requests,
+    /** Each page is cached on its own; the request mutations refresh every loaded page. */
+    getVocabularyWordRequests: builder.query<
+      VocabularyWordRequestPage,
+      { status?: VocabularyWordRequestStatus; page?: number }
+    >({
+      query: ({ status = 'pending', page = 0 } = {}) => `/admin/vocabulary-word-requests?status=${status}&page=${page}`,
+      transformResponse: (response: ApiResponse<VocabularyWordRequestPage>) => response.data,
       providesTags: result =>
         result
           ? [
-              ...result.map(({ id }) => ({ type: 'VocabularyWordRequest' as const, id })),
+              ...result.requests.map(({ id }) => ({ type: 'VocabularyWordRequest' as const, id })),
               { type: 'VocabularyWordRequestList', id: 'LIST' },
             ]
           : [{ type: 'VocabularyWordRequestList', id: 'LIST' }],
