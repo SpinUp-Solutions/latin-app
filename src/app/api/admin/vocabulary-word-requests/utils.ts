@@ -107,23 +107,27 @@ export async function listRequestPage(
   status: VocabularyWordRequestStatus,
   requestedPage: number
 ): Promise<VocabularyWordRequestPage> {
-  const dates = await requestCollection().where('status', '==', status).select('createdAt', 'updatedAt').get();
-  const sortField = status === 'pending' ? 'createdAt' : 'updatedAt';
-  const ordered = dates.docs
-    .map(doc => ({ ref: doc.ref, time: requestTimes(doc)[sortField] }))
-    .sort((a, b) => b.time - a.time || (a.ref.id < b.ref.id ? -1 : a.ref.id > b.ref.id ? 1 : 0));
+  // Refresh the count and clamp the requested page again after a concurrent decision.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const dates = await requestCollection().where('status', '==', status).select('createdAt', 'updatedAt').get();
+    const sortField = status === 'pending' ? 'createdAt' : 'updatedAt';
+    const ordered = dates.docs
+      .map(doc => ({ ref: doc.ref, time: requestTimes(doc)[sortField] }))
+      .sort((a, b) => b.time - a.time || (a.ref.id < b.ref.id ? -1 : a.ref.id > b.ref.id ? 1 : 0));
 
-  const pageSize = VOCABULARY_WORD_REQUEST_PAGE_SIZE;
-  const total = ordered.length;
-  const page = Math.min(requestedPage, Math.max(0, Math.ceil(total / pageSize) - 1));
-  const refs = ordered.slice(page * pageSize, (page + 1) * pageSize).map(entry => entry.ref);
-  const snapshots = refs.length > 0 ? await adminDb.getAll(...refs) : [];
-  // A request decided or removed since its dates were read is left out rather than shown under the wrong status.
-  const requests = snapshots
-    .filter(snapshot => snapshot.exists && snapshot.data()?.status === status)
-    .map(snapshot => serializeRequestSnapshot(snapshot));
+    const pageSize = VOCABULARY_WORD_REQUEST_PAGE_SIZE;
+    const total = ordered.length;
+    const page = Math.min(requestedPage, Math.max(0, Math.ceil(total / pageSize) - 1));
+    const refs = ordered.slice(page * pageSize, (page + 1) * pageSize).map(entry => entry.ref);
+    const snapshots = refs.length > 0 ? await adminDb.getAll(...refs) : [];
+    // A request decided or removed since its dates were read is left out rather than shown under the wrong status.
+    const requests = snapshots
+      .filter(snapshot => snapshot.exists && snapshot.data()?.status === status)
+      .map(snapshot => serializeRequestSnapshot(snapshot));
 
-  return { requests, total, page, pageSize };
+    if (requests.length === refs.length) return { requests, total, page, pageSize };
+  }
+  throw new RequestError(409, 'REQUEST_LIST_CHANGED', 'Requests changed while loading. Please refresh.');
 }
 
 export const cleanForFirestore = (value: unknown): unknown => {

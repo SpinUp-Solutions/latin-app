@@ -99,7 +99,7 @@ async function completeVocabularyWord(request: z.infer<typeof AIAutocompleteRequ
     if (error instanceof VocabularyAIGuidanceError) {
       throw new HttpsError('failed-precondition', 'Saved AI guidance is invalid. Ask an administrator to review it.');
     }
-    console.error('[autocompleteWord] callable failed', error);
+    console.error('[autocompleteWord] callable-error', error instanceof Error ? 'Error' : 'Unknown');
     throw new HttpsError('internal', 'Vocabulary autocomplete could not be completed.');
   }
 }

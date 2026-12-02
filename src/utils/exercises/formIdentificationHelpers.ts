@@ -129,6 +129,10 @@ export function getFallbackAnswerableStepsForWord(
   return support ? support.supportedSteps.filter(step => steps.includes(step)) : [];
 }
 
+export function formPathKey(path: Record<string, string | undefined>, steps: FormIdentificationStep[]) {
+  return steps.map(step => (path[step] || '').toLowerCase().trim()).join('|');
+}
+
 /**
  * Deduplicates paths based on only the values of the requested steps.
  *
@@ -146,7 +150,7 @@ export function deduplicatePathsBySteps(
   seen = new Set<string>()
 ): Array<Record<string, string | undefined>> {
   return paths.filter(path => {
-    const key = steps.map(step => (path[step] || '').toLowerCase().trim()).join('|');
+    const key = formPathKey(path, steps);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

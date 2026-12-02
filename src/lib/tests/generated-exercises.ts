@@ -109,6 +109,7 @@ export function createGeneratedFormIdentificationItems(
           correctAnswerDisplay: formatSingleFieldReadings(paths.steps, paths.primary),
           hint: word.definitions?.join('; '),
           primaryFormPaths: paths.primary,
+          ...(paths.readingAlternatives && { readingAlternatives: paths.readingAlternatives }),
           optionalFormPaths: paths.optional,
         },
       ];
@@ -132,6 +133,7 @@ export function createGeneratedFormIdentificationItems(
         stepIndex,
         totalSteps: paths.steps.length,
         primaryFormPaths: paths.primary,
+        ...(paths.readingAlternatives && { readingAlternatives: paths.readingAlternatives }),
         optionalFormPaths: paths.optional,
         hint: word.definitions?.join('; '),
         expectedAnswerCount: paths.primary.length,
@@ -148,7 +150,11 @@ export function createGeneratedFormIdentificationItems(
     if (!paths) return [];
 
     return paths.steps.map(step => {
-      const answers = stepAnswers(paths.primary, paths.optional, step);
+      const answers = stepAnswers(
+        paths.primary,
+        [...paths.optional, ...Object.values(paths.readingAlternatives ?? {}).flat()],
+        step
+      );
       const fallback = extractStepValue(word, step);
 
       return {
@@ -165,6 +171,7 @@ export function createGeneratedFormIdentificationItems(
           : { correctAnswer: fallback, acceptedAnswers: getAcceptedAnswersForStep(step, fallback) }),
         hint: getHintForStep(word, step),
         primaryFormPaths: paths.primary,
+        ...(paths.readingAlternatives && { readingAlternatives: paths.readingAlternatives }),
         optionalFormPaths: paths.optional,
       };
     });
@@ -196,7 +203,10 @@ export function narrowFormIdentificationItem(
 ): FormIdentificationItem {
   if (Object.keys(previousAnswers).length === 0) return item;
   const primaryFormPaths = filterPathsByPreviousAnswers(item.primaryFormPaths, previousAnswers);
-  const optionalFormPaths = filterPathsByPreviousAnswers(item.optionalFormPaths, previousAnswers);
+  const optionalFormPaths = filterPathsByPreviousAnswers(
+    [...item.optionalFormPaths, ...Object.values(item.readingAlternatives ?? {}).flat()],
+    previousAnswers
+  );
   const answers = stepAnswers(primaryFormPaths, optionalFormPaths, item.step);
   // A step no remaining path answers keeps the answer it was built with.
   return answers.acceptedAnswers.length ? { ...item, primaryFormPaths, optionalFormPaths, ...answers } : item;

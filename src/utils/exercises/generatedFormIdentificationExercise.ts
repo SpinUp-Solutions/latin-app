@@ -133,7 +133,11 @@ export const scoreSingleFieldFormIdentificationAnswer = (
   const availableUnits = expectedPaths.length * steps.length;
   if (availableUnits === 0) return { earnedUnits: 0, availableUnits };
 
-  const acceptedPaths = expectedPaths.map(path => prepareSingleFieldReading(steps, path));
+  const acceptedPaths = expectedPaths.map((path, index) =>
+    [path, ...(validatedItem.readingAlternatives?.[index] ?? [])].map(reading =>
+      prepareSingleFieldReading(steps, reading)
+    )
+  );
   const unaskedPaths = validatedItem.optionalFormPaths.map(path => prepareSingleFieldReading(steps, path));
 
   const userPaths = new Map<string, number[]>();
@@ -149,16 +153,23 @@ export const scoreSingleFieldFormIdentificationAnswer = (
     if (!userPath.some(Boolean)) continue;
     // Answers matching the same expected values are one answer, so repeating an answer in other
     // words, or naming both genders of a common-gender noun, neither earns nor costs credit.
-    const readings = acceptedPaths.map(match => match(userPath));
-    const key = JSON.stringify([
-      ...steps.map((_, index) => {
-        const matched = readings.flatMap((reading, path) => (reading.matches[index] ? [path] : []));
-        return matched.length ? matched : readings.map(reading => reading.submitted[index]);
-      }),
-      ...userPath.slice(steps.length),
-    ]);
+    const groups = acceptedPaths.map(slot => slot.map(match => match(userPath)));
+    const scores = groups.map(group => Math.max(...group.map(reading => reading.score)));
+    const fullSlots = scores.flatMap((score, index) => (score === steps.length ? [index] : []));
+    const readings = groups.flatMap((group, slot) =>
+      group.map(reading => (reading.score === scores[slot] ? reading : null))
+    );
+    const key =
+      validatedItem.readingAlternatives && fullSlots.length
+        ? JSON.stringify({ fullSlots })
+        : JSON.stringify([
+            ...steps.map((_, index) => {
+              const matched = readings.flatMap((reading, path) => (reading?.matches[index] ? [path] : []));
+              return matched.length ? matched : readings.map(reading => reading?.submitted[index]);
+            }),
+            ...userPath.slice(steps.length),
+          ]);
     if (userPaths.has(key)) continue;
-    const scores = readings.map(reading => reading.score);
     userPaths.set(key, scores);
     // A correct reading the exercise did not ask for is not a wrong guess.
     const isUnaskedReading =
@@ -185,10 +196,11 @@ export const validateMultiAnswerStep = (userAnswer: string, currentItem: MultiAn
   const step = validatedItem.step;
   const primaryPaths = validatedItem.primaryFormPaths;
   const normalizedUserParts = userParts.map(normalizeAnswer);
-  const acceptedByPath = primaryPaths.map(path => {
-    const value = path[step];
-    return value ? getAcceptedAnswersForStep(step, value).map(normalizeAnswer) : [];
-  });
+  const acceptedByPath = primaryPaths.map((path, index) =>
+    [path, ...(validatedItem.readingAlternatives?.[index] ?? [])].flatMap(reading =>
+      getAcceptedAnswersForStep(step, reading[step] ?? '').map(normalizeAnswer)
+    )
+  );
   const userAssignedToPath = Array<number>(acceptedByPath.length).fill(-1);
   const assignUserToPath = (userIndex: number, visitedPaths: Set<number>): boolean => {
     for (let pathIndex = 0; pathIndex < acceptedByPath.length; pathIndex++) {
@@ -213,7 +225,8 @@ export const validateMultiAnswerStep = (userAnswer: string, currentItem: MultiAn
 export const validatePartialMultiAnswerPaths = (
   answerSlotsSoFar: string[][],
   stepsCompleted: FormIdentificationStep[],
-  primaryFormPaths: Array<Record<string, string | undefined>>
+  primaryFormPaths: MultiAnswerFormIdentificationItem['primaryFormPaths'],
+  alternatives?: MultiAnswerFormIdentificationItem['readingAlternatives']
 ) => {
   const slotCount = answerSlotsSoFar[0]?.length ?? 0;
   if (slotCount === 0) return { isCorrect: false, failedSlots: [] as number[] };
@@ -233,13 +246,15 @@ export const validatePartialMultiAnswerPaths = (
     for (let pathIndex = 0; pathIndex < primaryFormPaths.length; pathIndex++) {
       if (visitedPaths.has(pathIndex)) continue;
 
-      const primaryPath = primaryFormPaths[pathIndex];
-      const matches = stepsCompleted.every(step => {
-        const userValue = normalizeAnswer(partialPath[step] || '');
-        const primaryValue = primaryPath[step];
-        if (!primaryValue) return false;
-        return getAcceptedAnswersForStep(step, primaryValue).map(normalizeAnswer).includes(userValue);
-      });
+      const paths = [primaryFormPaths[pathIndex], ...(alternatives?.[pathIndex] ?? [])];
+      const matches = paths.some(primaryPath =>
+        stepsCompleted.every(step => {
+          const userValue = normalizeAnswer(partialPath[step] || '');
+          const primaryValue = primaryPath[step];
+          if (!primaryValue) return false;
+          return getAcceptedAnswersForStep(step, primaryValue).map(normalizeAnswer).includes(userValue);
+        })
+      );
 
       if (!matches) continue;
 

@@ -300,7 +300,7 @@ export async function runVocabularyAutocomplete(
       options
     );
   } catch (error) {
-    console.error('[Autocomplete] Request failed:', error);
+    console.error('[Autocomplete] provider-error', error instanceof Error ? 'Error' : 'Unknown');
     const message = 'Vocabulary autocomplete could not be completed. Please try again.';
     return {
       ...unmeasured,
@@ -555,7 +555,7 @@ export async function autocompleteVocabularyWord(
       uncertainties,
     };
   } catch (error) {
-    console.error('[Autocomplete] Request failed:', error);
+    console.error('[Autocomplete] autocomplete-error', error instanceof Error ? 'Error' : 'Unknown');
     const message = 'Vocabulary autocomplete could not be completed. Please try again.';
     return {
       success: false,

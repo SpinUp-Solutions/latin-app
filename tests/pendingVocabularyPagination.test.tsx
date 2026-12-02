@@ -91,6 +91,11 @@ function serveRequests(count: number, held: Record<number, Promise<void>> = {}) 
         },
       };
     }
+    const approvedIndex = requests.findIndex(item => url === `${BASE}/${item.id}/approve`);
+    if (method === 'POST' && approvedIndex !== -1) {
+      const [request] = requests.splice(approvedIndex, 1);
+      return { data: { success: true, data: { request: { ...request, status: 'approved' }, wordId: request.id } } };
+    }
     const saved = method === 'PATCH' && requests.find(item => url === `${BASE}/${item.id}`);
     if (saved) return { data: { success: true, data: { request: saved } } };
     return { error: { status: 404, data: null } };
@@ -218,4 +223,18 @@ it('says when the last request of the last page has no next one', async () => {
 
   await waitFor(() => expect(row('verbum60')).toHaveAttribute('aria-current', 'true'));
   expect(screen.queryByTitle(/then open/)).not.toBeInTheDocument();
+});
+
+it('returns to the first editor when approving the only request on the last page', async () => {
+  serveRequests(51);
+  renderPage();
+  await findRange('1–50 of 51');
+  await userEvent.click(within(pager()).getByRole('button', { name: 'Next' }));
+  await findRange('51–51 of 51');
+  expect(screen.getByDisplayValue('meaning of verbum51')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  expect(await screen.findByText('50 Pending')).toBeInTheDocument();
+  expect(await screen.findByDisplayValue('meaning of verbum1')).toBeInTheDocument();
+  expect(row('verbum1')).toHaveAttribute('aria-current', 'true');
+  expect(screen.queryByRole('navigation', { name: 'Request pages' })).not.toBeInTheDocument();
 });

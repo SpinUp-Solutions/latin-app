@@ -513,6 +513,7 @@ it('does not expose provider exception messages or stack traces', async () => {
     expect(result).toMatchObject({ success: false, errorCode: 'provider-error' });
     expect(JSON.stringify(result)).not.toContain('secret provider diagnostic');
     expect(result.errorDetails).not.toHaveProperty('stack');
+    expect(log.mock.calls).toEqual([['[Autocomplete] provider-error', 'Error']]);
   } finally {
     log.mockRestore();
   }

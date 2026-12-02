@@ -7,6 +7,7 @@ import { buildLegacyParadigmConfigs } from '@/src/utils/exercises/legacyExercise
 import {
   deduplicatePathsBySteps,
   enrichPathsWithSteps,
+  formPathKey,
   getAnswerableStepsForWord,
   getFallbackAnswerableStepsForWord,
 } from '@/src/utils/exercises/formIdentificationHelpers';
@@ -19,6 +20,7 @@ export interface PreparedFormIdentificationWord {
   steps: ReturnType<typeof getAnswerableStepsForWord>;
   primary: FormPath[];
   optional: FormPath[];
+  readingAlternatives?: Record<string, FormPath[]>;
 }
 
 const getPaths = (word: ExerciseWordResponse) => ({
@@ -117,9 +119,18 @@ export function prepareGeneratedFormIdentificationWord(
   };
 
   const seen = new Set<string>();
+  const primary = deduplicatePathsBySteps(enrichedPrimary.map(answerPath), steps, seen);
+  const readingAlternatives: Record<string, FormPath[]> = {};
+  const slots = new Map(primary.map((path, index) => [formPathKey(path, steps), index]));
+  for (const path of deduplicatePathsBySteps(enrichedPrimary, steps, seen)) {
+    const canonical = answerPath(path);
+    const slot = slots.get(formPathKey(canonical, steps))!;
+    (readingAlternatives[slot] ??= []).push(path);
+  }
   return {
     steps,
-    primary: deduplicatePathsBySteps(enrichedPrimary.map(answerPath), steps, seen),
-    optional: deduplicatePathsBySteps(enrichedOptional.map(answerPath), steps, seen),
+    primary,
+    optional: deduplicatePathsBySteps(enrichedOptional, steps, seen),
+    ...(Object.keys(readingAlternatives).length > 0 && { readingAlternatives }),
   };
 }

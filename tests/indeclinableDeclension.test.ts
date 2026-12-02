@@ -370,9 +370,11 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
     expect(singleItem.primaryFormPaths).toHaveLength(1);
     expect(singleItem.correctAnswerDisplay).toBe('indeclinable,n');
     expect(scoreSingleFieldFormIdentificationAnswer('indecl., n', singleItem).earnedUnits).toBe(4);
-    for (const answer of ['indecl.', 'indecl., m', '1, n', 'indecl., nom, ind, n', 'indecl., m; ind, ind, ind, m']) {
+    for (const answer of ['indecl.', 'indecl., m', '1, n', 'indecl., m; ind, ind, ind, m']) {
       expect(scoreSingleFieldFormIdentificationAnswer(answer, singleItem)).toEqual({ earnedUnits: 2, availableUnits: 4 });
     }
+    // Three fields match the full nominative singular reading.
+    expect(scoreSingleFieldFormIdentificationAnswer('indecl., nom, ind, n', singleItem).earnedUnits).toBe(3);
     expect(scoreSingleFieldFormIdentificationAnswer('indecl., n; ind, ind, ind, neut', singleItem).earnedUnits).toBe(4);
     expect(scoreSingleFieldFormIdentificationAnswer('indecl, indecl., ind, neut', singleItem)).toEqual({
       earnedUnits: 4,
@@ -381,7 +383,7 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
   });
 
   it.each(['step-by-step', 'multi-answer', 'single-field'] as const)(
-    'requires indeclinable for the case and number of fās in %s mode',
+    'accepts one invariant or selected reading of fās in %s mode',
     mode => {
       const exercise = makeFormIdExercise({
         paradigm: 'noun-declension',
@@ -409,7 +411,7 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
         for (const item of items) {
           expect(item.primaryFormPaths).toHaveLength(1);
           if ('expectedAnswerCount' in item) expect(item.expectedAnswerCount).toBe(1);
-          expect(item.optionalFormPaths).toEqual([]);
+          expect(item.optionalFormPaths.map(({ case: c, number }) => ({ case: c, number }))).toEqual(entry.optional_form_paths ?? []);
           expect(item.hint ?? '').not.toContain('indecl.');
         }
         const delivery = sanitizeTestDeliveryState({
@@ -426,13 +428,18 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
           0
         );
       }
-      expect(grade(['acc', 'sg'])).toBe(0);
-      expect(grade(['nominative', 'singular'])).toBe(0);
+      expect(grade(['acc', 'sg'])).toBe(1);
+      expect(grade(['nominative', 'singular'])).toBe(1);
       expect(grade(['indecl.', 'indecl'])).toBe(1);
       if (mode === 'single-field') expect(grade(['indecl.'])).toBe(1);
-      expect(grade(['acc', 'pl'])).toBe(0);
+      expect(grade(['acc', 'pl'])).toBe(0.5);
       const withOptionalPlural = { ...word, optional_form_paths: [{ case: 'nominative', number: 'plural' }] };
-      expect(grade(['nom', 'pl'], withOptionalPlural)).toBe(0);
+      expect(grade(['nom', 'pl'], withOptionalPlural)).toBe(mode === 'step-by-step' ? 1 : 0.5);
+      if (mode === 'single-field') {
+        expect(grade(['indecl.; nom, pl'], withOptionalPlural)).toBe(1);
+        expect(grade(['indecl.; acc, sg'])).toBe(1);
+        expect(grade(['acc, sg; indecl.'])).toBe(1);
+      }
       expect(grade(['indeclinable', 'indeclinable'], withOptionalPlural)).toBe(1);
     }
   );

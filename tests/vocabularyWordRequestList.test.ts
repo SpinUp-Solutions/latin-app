@@ -168,17 +168,26 @@ it('serves the last page when the one asked for has emptied, and an empty first 
   expect(fullReads).toBe(0);
 });
 
+it('recounts and returns the full first page when the last pending request on page two is approved', async () => {
+  stored = Array.from({ length: 51 }, (_, n) => pendingRequest(n));
+  betweenReads = () => { stored[0].data.status = 'approved'; };
+  const pending = await list('status=pending&page=1');
+  expect(pending.body.data).toMatchObject({ page: 0, total: 50 });
+  expect(ids(pending.body)).toEqual(stored.slice(1).reverse().map(request => request.id));
+});
+
 it('leaves out a request decided between the date scan and the full read', async () => {
   stored = [pendingRequest(1), pendingRequest(2)];
   betweenReads = () => {
     stored[0] = { ...stored[0], data: { ...stored[0].data, status: 'approved' } };
     stored.pop();
+    betweenReads = undefined;
   };
 
   const pending = await list('status=pending');
 
   expect(ids(pending.body)).toEqual([]);
-  expect(pending.body.data.total).toBe(2);
+  expect(pending.body.data).toMatchObject({ page: 0, total: 0 });
 });
 
 it.each(['-1', '1.5', 'two'])('rejects page %s', async page => {
