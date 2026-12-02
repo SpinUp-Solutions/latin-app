@@ -9,6 +9,8 @@ import {
   getAnswerableStepsForWord,
   getFallbackAnswerableStepsForWord,
 } from '@/src/utils/exercises/formIdentificationHelpers';
+import { stripMacrons } from '@/src/utils/exercises/helpers';
+import { parseIndeclinableSurfaceForms } from '@/src/utils/vocabulary/indeclinableTablePresets';
 
 export interface PreparedFormIdentificationWord {
   steps: ReturnType<typeof getAnswerableStepsForWord>;
@@ -22,6 +24,48 @@ const getPaths = (word: ExerciseWordResponse) => ({
   >,
   optional: (word.optional_form_paths || []) as Array<Record<string, string | undefined>>,
 });
+
+/**
+ * True when an indeclinable noun/adjective's selected form is its invariant headword/alternate form
+ * (e.g. fās, frūgī, quattuor, positive nēquam, nīl, pote), and false for declined forms stored in
+ * the same table (e.g. comparative/superlative nēquior/nēquissimus, oblique nihilī/nihilō, plural mīlia).
+ */
+function isInvariantIndeclinableForm(
+  word: ExerciseWordResponse,
+  paths: Array<Record<string, string | undefined>>
+): boolean {
+  if ((word.part_of_speech !== 'noun' && word.part_of_speech !== 'adjective') || word.declension !== 'indeclinable') {
+    return false;
+  }
+  if (
+    word.part_of_speech === 'adjective' &&
+    paths.length > 0 &&
+    paths.every(path => Boolean(path.degree) && path.degree !== 'positive')
+  ) {
+    return false;
+  }
+
+  const selectedKey = stripMacrons(word.selected_form || '').toLowerCase().trim();
+  if (!selectedKey) return false;
+
+  const headwordForms = parseIndeclinableSurfaceForms(word.root_word || '', word.alternate_form).map(form =>
+    stripMacrons(form).toLowerCase().trim()
+  );
+  return headwordForms.includes(selectedKey);
+}
+
+function collapseInvariantIndeclinablePaths(
+  word: ExerciseWordResponse,
+  paths: Array<Record<string, string | undefined>>
+): Array<Record<string, string | undefined>> {
+  return paths.map(path => ({
+    ...path,
+    declension: 'indeclinable',
+    case: 'indeclinable',
+    number: 'indeclinable',
+    ...(word.part_of_speech === 'adjective' ? { gender: 'indeclinable' } : {}),
+  }));
+}
 
 /**
  * Resolves the answerable steps and syncretic paths for a generated morphology
@@ -74,6 +118,17 @@ export function prepareGeneratedFormIdentificationWord(
 
   if (steps.length === 0) {
     return null;
+  }
+
+  if (isInvariantIndeclinableForm(word, enrichedPrimary)) {
+    const collapsed = collapseInvariantIndeclinablePaths(word, enrichedPrimary);
+    const primary = deduplicatePathsBySteps(collapsed, steps);
+    if (primary.length === 0) return null;
+    return {
+      steps,
+      primary,
+      optional: [],
+    };
   }
 
   const enrichedOptional = enrichPathsWithSteps(paths.optional, word, steps).filter(path =>

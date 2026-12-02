@@ -227,6 +227,9 @@ const NUMBER_NAMES: Record<string, string[]> = {
 
 const numberNames = (number: string) => NUMBER_NAMES[number] ?? [number];
 
+const INDECLINABLE_FORM_VARIANTS = ['indecl.', 'indecl', 'indec.', 'indec', 'ind.', 'ind', 'indeclinable'];
+const INDECLINABLE_DECLENSION_VARIANTS = ['indeclinable declension', ...INDECLINABLE_FORM_VARIANTS];
+
 /** Every name with and without the noun ("3rd declension", "3rd"), ending on the bare names. */
 const withNoun = (names: string[], noun: string) => [...names.map(name => `${name} ${noun}`), ...names];
 
@@ -263,6 +266,10 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
 
   const declension: VariantMap = {};
   NounDeclensionSchema.options.forEach(value => {
+    if (value === 'indeclinable') {
+      declension[value] = INDECLINABLE_DECLENSION_VARIANTS;
+      return;
+    }
     const names = numberNames(value.replace('-istem', ''));
     declension[value] = withNoun(names, 'declension');
     if (value.endsWith('-istem')) {
@@ -270,6 +277,10 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
     }
   });
   AdjectiveDeclensionSchema.options.forEach(value => {
+    if (value === 'indeclinable') {
+      declension[value] = INDECLINABLE_DECLENSION_VARIANTS;
+      return;
+    }
     const [first, second] = value.split('-');
     if (!second) {
       declension[value] = withNoun(numberNames(first), 'declension');
@@ -305,25 +316,30 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
   };
 
   return {
-    case: abbreviated(CaseSchema.options, {
-      nominative: 'nom',
-      genitive: 'gen',
-      dative: 'dat',
-      accusative: 'acc',
-      ablative: 'abl',
-      locative: 'loc',
-      vocative: 'voc',
-    }),
+    case: {
+      ...abbreviated(CaseSchema.options, {
+        nominative: 'nom',
+        genitive: 'gen',
+        dative: 'dat',
+        accusative: 'acc',
+        ablative: 'abl',
+        locative: 'loc',
+        vocative: 'voc',
+      }),
+      indeclinable: INDECLINABLE_FORM_VARIANTS,
+    },
     number: {
       singular: ['singular', 'sg', 'sing', 's'],
       plural: ['plural', 'pl', 'plur', 'p'],
-    } satisfies Record<(typeof NumberSchema.options)[number], string[]>,
+      indeclinable: INDECLINABLE_FORM_VARIANTS,
+    } satisfies Record<(typeof NumberSchema.options)[number] | 'indeclinable', string[]>,
     gender: {
       masculine: ['masculine', 'masc.', 'masc', 'm'],
       feminine: ['feminine', 'fem.', 'fem', 'f'],
       neuter: ['neuter', 'neut.', 'neut', 'n'],
       'masculine-feminine': generateMasculineFeminineVariants(),
-    } satisfies Record<(typeof GenderSchema.options)[number], string[]>,
+      indeclinable: INDECLINABLE_FORM_VARIANTS,
+    } satisfies Record<(typeof GenderSchema.options)[number] | 'indeclinable', string[]>,
     voice: {
       active: ['active', 'act.', 'act', 'a'],
       passive: ['passive', 'pass.', 'pass'],

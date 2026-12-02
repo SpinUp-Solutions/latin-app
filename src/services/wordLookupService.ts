@@ -1,5 +1,6 @@
 import { auth } from './firebase';
 import { stripMacrons } from '@/src/utils/exercises/helpers';
+import { formatDeclensionPhrase } from '@/src/utils/schema-helpers';
 
 type WordFormLike =
   | string
@@ -129,7 +130,7 @@ export class WordLookupService {
 
     const declension = word.declensionClass || word.declension;
     if (declension) {
-      parts.push(`${declension} declension`);
+      parts.push(formatDeclensionPhrase(declension));
     }
 
     const conjugation = word.conjugationClass || word.conjugation;

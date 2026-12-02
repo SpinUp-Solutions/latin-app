@@ -132,6 +132,14 @@ const toNullableString = (value: string | null | undefined) => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
+const toNullableWordForm = (value: { full_form: string; shortened_form: string } | null | undefined) => {
+  if (!value) return null;
+  const fullForm = value.full_form.trim();
+  const shortenedForm = value.shortened_form.trim();
+  if (!fullForm && !shortenedForm) return null;
+  return { full_form: fullForm, shortened_form: shortenedForm };
+};
+
 export const applyFormValuesToWord = (
   word: VocabularyWordWithId,
   values: VocabularyFormValues
@@ -163,8 +171,8 @@ export const applyFormValuesToWord = (
       gender: nounValues.gender ?? null,
       declension: nounValues.declension,
       declension_table: word.declension_table,
-      nominative_singular: nounValues.nominative_singular ?? null,
-      genitive_singular: nounValues.genitive_singular ?? null,
+      nominative_singular: toNullableWordForm(nounValues.nominative_singular),
+      genitive_singular: toNullableWordForm(nounValues.genitive_singular),
     } as VocabularyWordWithId;
   }
 

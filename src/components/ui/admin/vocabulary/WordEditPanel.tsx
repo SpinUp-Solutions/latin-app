@@ -51,6 +51,13 @@ import {
   applyFormValuesToWord,
   VocabularyFormSchema,
 } from '@/src/types/vocabulary/form-schemas/builder';
+import {
+  buildIndeclinableAdjectiveDegreesTable,
+  buildIndeclinableNounTable,
+  parseIndeclinableSurfaceForms,
+  type IndeclinableAdjectivePreset,
+  type IndeclinableNounPreset,
+} from '@/src/utils/vocabulary/indeclinableTablePresets';
 
 export const AIFilledFieldsContext = React.createContext<Map<string, 'filled' | 'missing'>>(new Map());
 
@@ -602,6 +609,27 @@ const WordEditor: React.FC<WordEditPanelProps> = ({
   const anchorPrefix = useId();
   const watchedValues = form.watch();
   const watchedWord = watchedValues.word;
+  const watchedDeclension = 'declension' in watchedValues ? watchedValues.declension : null;
+  const isIndeclinable =
+    (word?.part_of_speech === 'noun' || word?.part_of_speech === 'adjective') && watchedDeclension === 'indeclinable';
+  const indeclinableSurfaceForms = parseIndeclinableSurfaceForms(watchedWord || '', watchedValues.alternate_form);
+
+  const handleApplyNounPreset = (preset: IndeclinableNounPreset) => {
+    setTable(buildIndeclinableNounTable(indeclinableSurfaceForms, preset) as unknown as TableData);
+    setEditingCell(null);
+    setEditingCellValue('');
+    setTableErrors([]);
+  };
+
+  const handleApplyAdjectivePreset = (preset: IndeclinableAdjectivePreset) => {
+    setTable(
+      previous =>
+        buildIndeclinableAdjectiveDegreesTable(previous, indeclinableSurfaceForms, preset) as unknown as TableData
+    );
+    setEditingCell(null);
+    setEditingCellValue('');
+    setTableErrors([]);
+  };
   // The page checks a new word against the vocabulary as its headword is typed, before the AI or the admin
   // spends time on the rest.
   const reportHeadword = useEffectEvent((headword: string) => onHeadwordChange?.(headword));
@@ -738,6 +766,95 @@ const WordEditor: React.FC<WordEditPanelProps> = ({
                   />
                   <BaseWordForm />
                   {renderPosForm()}
+
+                  {isIndeclinable && (word.part_of_speech === 'noun' || word.part_of_speech === 'adjective') && (
+                    <div className="rounded-md border border-roman-terracotta/20 bg-roman-parchment/40 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-gray-700">
+                          Quick-fill indeclinable forms
+                          {indeclinableSurfaceForms.length > 0 && (
+                            <span className="ml-1 font-normal text-gray-500">
+                              ({indeclinableSurfaceForms.join(', ')})
+                            </span>
+                          )}
+                        </span>
+                        {indeclinableSurfaceForms.length === 0 && (
+                          <span className="text-xs text-gray-500">Enter a word above to quick-fill</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {word.part_of_speech === 'noun' ? (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={indeclinableSurfaceForms.length === 0}
+                              onClick={() => handleApplyNounPreset('nom-acc-sg')}>
+                              Fill Nom &amp; Acc Sg
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={indeclinableSurfaceForms.length === 0}
+                              onClick={() => handleApplyNounPreset('all-sg')}>
+                              Fill All Singular
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={indeclinableSurfaceForms.length === 0}
+                              onClick={() => handleApplyNounPreset('all')}>
+                              Fill All Cases (Sg &amp; Pl)
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleApplyNounPreset('clear')}>
+                              Clear Table
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={indeclinableSurfaceForms.length === 0}
+                              onClick={() => handleApplyAdjectivePreset('all')}>
+                              Fill Positive (All Forms)
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={indeclinableSurfaceForms.length === 0}
+                              onClick={() => handleApplyAdjectivePreset('plural')}>
+                              Fill Positive (Plural Only)
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={indeclinableSurfaceForms.length === 0}
+                              onClick={() => handleApplyAdjectivePreset('singular')}>
+                              Fill Positive (Singular Only)
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleApplyAdjectivePreset('clear')}>
+                              Clear Positive
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {editableTable && (
                     <AIFieldReview field={editableTable.field}>

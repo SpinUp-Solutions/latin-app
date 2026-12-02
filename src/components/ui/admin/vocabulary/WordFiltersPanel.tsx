@@ -21,6 +21,7 @@ import {
 } from '@/shared/types/vocabulary/schemas/enums';
 import { VerbConjugationSchema, type VerbConjugation } from '@/shared/types/vocabulary/schemas/verb-conjugation';
 import type { PoolFilters } from '@/src/types/pool-filters';
+import { formatDeclensionBadge } from '@/src/utils/schema-helpers';
 
 interface WordFiltersPanelProps {
   filters: PoolFilters & { limit?: number | 'all' };
@@ -41,12 +42,12 @@ const VERB_CONJUGATION_OPTIONS: MultiSelectOption[] = VerbConjugationSchema.opti
 
 const NOUN_DECLENSION_OPTIONS: MultiSelectOption[] = NounDeclensionSchema.options.map(v => ({
   value: v,
-  label: `Declension ${v}`,
+  label: formatDeclensionBadge(v),
 }));
 
 const ADJECTIVE_DECLENSION_OPTIONS: MultiSelectOption[] = AdjectiveDeclensionSchema.options.map(v => ({
   value: v,
-  label: `Declension ${v}`,
+  label: formatDeclensionBadge(v),
 }));
 
 const PRONOUN_TYPE_OPTIONS: MultiSelectOption[] = PronounTypeSchema.options.map(v => ({

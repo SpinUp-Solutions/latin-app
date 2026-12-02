@@ -311,12 +311,12 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                         const answers = getAcceptedAnswersForStep(
                           step,
                           uniquePrimaryValues.length > 0 ? uniquePrimaryValues[0] : displayValue
-                        );
+                        ).filter(answer => answer !== displayValue);
 
                         return (
                           <div key={step} className="text-gray-600">
                             <strong className="capitalize">{step.replace(/_/g, ' ')}:</strong> {displayValue}{' '}
-                            {answers.length > 1 && `(or ${answers.slice(1).join(', ')})`}
+                            {answers.length > 0 && `(or ${answers.join(', ')})`}
                             {uniqueOptionalValues.length > 0 && (
                               <span className="text-gray-400 text-xs ml-1">
                                 [optional: {uniqueOptionalValues.join(' OR ')}]

@@ -764,6 +764,7 @@ export const TooltipEditorDialog: React.FC<TooltipEditorDialogProps> = ({
                           { value: '3rd-one-termination', label: '3rd Declension (one termination)' },
                           { value: '3rd-two-termination', label: '3rd Declension (two termination)' },
                           { value: '3rd-three-termination', label: '3rd Declension (three termination)' },
+                          { value: 'indeclinable', label: 'Indeclinable' },
                         ]}
                       />
                     </FieldWithCheckbox>

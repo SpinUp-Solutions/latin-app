@@ -2,10 +2,15 @@ import { VocabularyWord, VocabularyWordWithId } from '@/src/types/vocabulary/ind
 import { appApi } from './appApi';
 import { STUDENT_POOLS_TAG, WORD_HEADWORDS_TAG } from './tags';
 import { HeadwordMatchSchema, type HeadwordMatch, VocabularyWordWithIdSchema } from '@/shared/types/vocabulary/schemas';
-import type { WordType } from '@/shared/types/vocabulary/schemas/enums';
+import type { AdjectiveDeclension, NounDeclension, WordType } from '@/shared/types/vocabulary/schemas/enums';
 import { z, ZodError } from 'zod';
 
 type ZodIssue = z.core.$ZodIssue;
+
+const normalizeMultiFilter = (value?: readonly string[] | 'all'): string | undefined => {
+  if (!value || value === 'all' || value.length === 0) return undefined;
+  return [...new Set(value)].sort().join(',');
+};
 
 interface WordsResponse {
   success: boolean;
@@ -67,16 +72,22 @@ export const vocabularyApi = appApi.injectEndpoints({
       {
         wordType?: string;
         coreType?: WordType | null;
+        nounDeclension?: NounDeclension[] | 'all';
+        adjectiveDeclension?: AdjectiveDeclension[] | 'all';
         search?: string;
         limit?: number;
         lastWordId?: string | null;
       }
     >({
-      query: ({ wordType, coreType, search, limit = 20, lastWordId }) => {
+      query: ({ wordType, coreType, nounDeclension, adjectiveDeclension, search, limit = 20, lastWordId }) => {
         const params = new URLSearchParams({ limit: limit.toString() });
 
         if (wordType && wordType !== 'all') params.append('wordType', wordType);
         if (coreType) params.append('coreType', coreType);
+        const nounDecl = wordType === 'noun' ? normalizeMultiFilter(nounDeclension) : undefined;
+        if (nounDecl) params.append('nounDeclension', nounDecl);
+        const adjectiveDecl = wordType === 'adjective' ? normalizeMultiFilter(adjectiveDeclension) : undefined;
+        if (adjectiveDecl) params.append('adjectiveDeclension', adjectiveDecl);
         if (search) params.append('search', search);
         if (lastWordId) params.append('lastWordId', lastWordId);
 
@@ -93,6 +104,10 @@ export const vocabularyApi = appApi.injectEndpoints({
         return {
           wordType: queryArgs.wordType,
           coreType: queryArgs.coreType,
+          nounDeclension:
+            queryArgs.wordType === 'noun' ? normalizeMultiFilter(queryArgs.nounDeclension) : undefined,
+          adjectiveDeclension:
+            queryArgs.wordType === 'adjective' ? normalizeMultiFilter(queryArgs.adjectiveDeclension) : undefined,
           search: queryArgs.search,
         };
       },
@@ -116,6 +131,16 @@ export const vocabularyApi = appApi.injectEndpoints({
         if (currentArg?.search !== previousArg.search) return true;
         if (currentArg?.wordType !== previousArg.wordType) return true;
         if (currentArg?.coreType !== previousArg.coreType) return true;
+        const currNounDecl =
+          currentArg?.wordType === 'noun' ? normalizeMultiFilter(currentArg.nounDeclension) : undefined;
+        const prevNounDecl =
+          previousArg.wordType === 'noun' ? normalizeMultiFilter(previousArg.nounDeclension) : undefined;
+        if (currNounDecl !== prevNounDecl) return true;
+        const currAdjDecl =
+          currentArg?.wordType === 'adjective' ? normalizeMultiFilter(currentArg.adjectiveDeclension) : undefined;
+        const prevAdjDecl =
+          previousArg.wordType === 'adjective' ? normalizeMultiFilter(previousArg.adjectiveDeclension) : undefined;
+        if (currAdjDecl !== prevAdjDecl) return true;
         return currentArg?.lastWordId !== previousArg.lastWordId;
       },
       providesTags: result =>

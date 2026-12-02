@@ -91,6 +91,8 @@ function AdminVocabularyPage() {
   const queryArgs = {
     wordType: filters.wordType,
     coreType: filters.coreType,
+    nounDeclension: filters.nounDeclension,
+    adjectiveDeclension: filters.adjectiveDeclension,
     search: debouncedSearch,
     lastWordId: searchPending ? null : lastWordId,
   };
@@ -104,7 +106,7 @@ function AdminVocabularyPage() {
 
   useEffect(() => {
     setLastWordId(null);
-  }, [filters.wordType, filters.coreType, debouncedSearch]);
+  }, [filters.wordType, filters.coreType, filters.nounDeclension, filters.adjectiveDeclension, debouncedSearch]);
 
   // The URL follows the selection, and is written only when it differs: every history write makes the
   // App Router update the page.

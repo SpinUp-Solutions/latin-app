@@ -1,4 +1,4 @@
-import type { WordType } from '@/shared/types/vocabulary/schemas/enums';
+import type { AdjectiveDeclension, NounDeclension, WordType } from '@/shared/types/vocabulary/schemas/enums';
 
 export interface Word {
   id: string;
@@ -26,6 +26,8 @@ export interface Word {
 export interface VocabularyFilters {
   wordType: string;
   coreType: WordType | null;
+  nounDeclension?: NounDeclension[] | 'all';
+  adjectiveDeclension?: AdjectiveDeclension[] | 'all';
   search: string;
 }
 

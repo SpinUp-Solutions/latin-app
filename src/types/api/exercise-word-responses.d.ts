@@ -59,6 +59,7 @@ export type ExerciseWordResponse =
       primary_form_paths?: NounFormPath[];
       optional_form_paths?: NounFormPath[];
       declension?: string;
+      alternate_form?: string;
       definitions?: string[];
       gender?: string;
       translation?: string;
@@ -73,6 +74,7 @@ export type ExerciseWordResponse =
       primary_form_paths?: AdjectiveFormPath[];
       optional_form_paths?: AdjectiveFormPath[];
       declension?: string;
+      alternate_form?: string;
       definitions?: string[];
       translation?: string;
     }
