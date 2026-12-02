@@ -19,10 +19,8 @@ import {
   formatPrimaryAnswersDisplay,
   getAcceptedAnswersForMultipleValues,
   getAcceptedAnswersForStep,
-  getDisplayForm,
+  formatSingleFieldReadings,
   getHintForStep,
-  getIndeclinableHint,
-  compactReadingSteps,
 } from '@/src/utils/exercises/formIdentificationHelpers';
 
 export type GeneratedExercise = GeneratedTranslationExercise | GeneratedFormIdentificationExercise;
@@ -98,15 +96,6 @@ export function createGeneratedFormIdentificationItems(
       const paths = prepareGeneratedFormIdentificationWord(exercise, word);
       if (!paths) return [];
 
-      const correctAnswerDisplay = paths.primary
-        .map(path =>
-          compactReadingSteps(paths.steps, path)
-            .map(step => (path[step] ? getDisplayForm(step, path[step]!) : ''))
-            .join(',')
-        )
-        .filter(Boolean)
-        .join(';');
-
       return [
         {
           id: word.id,
@@ -117,8 +106,8 @@ export function createGeneratedFormIdentificationItems(
           selected_form: word.selected_form,
           hasSelectedForm: hasSelectedForm(word),
           steps: paths.steps,
-          correctAnswerDisplay,
-          hint: getIndeclinableHint(paths.primary, paths.steps, true) ?? word.definitions?.join('; '),
+          correctAnswerDisplay: formatSingleFieldReadings(paths.steps, paths.primary),
+          hint: word.definitions?.join('; '),
           primaryFormPaths: paths.primary,
           optionalFormPaths: paths.optional,
         },
@@ -144,7 +133,7 @@ export function createGeneratedFormIdentificationItems(
         totalSteps: paths.steps.length,
         primaryFormPaths: paths.primary,
         optionalFormPaths: paths.optional,
-        hint: getIndeclinableHint(paths.primary, [step]) ?? word.definitions?.join('; '),
+        hint: word.definitions?.join('; '),
         expectedAnswerCount: paths.primary.length,
         correctAnswerDisplay: paths.primary
           .map(path => path[step])
@@ -174,7 +163,7 @@ export function createGeneratedFormIdentificationItems(
         ...(answers.acceptedAnswers.length
           ? answers
           : { correctAnswer: fallback, acceptedAnswers: getAcceptedAnswersForStep(step, fallback) }),
-        hint: getHintForStep(word, step, [...paths.primary, ...paths.optional]),
+        hint: getHintForStep(word, step),
         primaryFormPaths: paths.primary,
         optionalFormPaths: paths.optional,
       };
@@ -205,9 +194,7 @@ export function narrowFormIdentificationItem(
   item: FormIdentificationItem,
   previousAnswers: Record<string, string>
 ): FormIdentificationItem {
-  // Older frozen items included table readings in acceptedAnswers. Rebuild their first
-  // step from the canonical paths as well, so practice and test grading use the same key.
-  if (Object.keys(previousAnswers).length === 0 && !('formPathAlternatives' in item)) return item;
+  if (Object.keys(previousAnswers).length === 0) return item;
   const primaryFormPaths = filterPathsByPreviousAnswers(item.primaryFormPaths, previousAnswers);
   const optionalFormPaths = filterPathsByPreviousAnswers(item.optionalFormPaths, previousAnswers);
   const answers = stepAnswers(primaryFormPaths, optionalFormPaths, item.step);

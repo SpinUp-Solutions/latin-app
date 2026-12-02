@@ -16,7 +16,7 @@ import {
   extractStepValue,
   extractStepValuesFromPaths,
   getAcceptedAnswersForStep,
-  getDisplayForm,
+  formatSingleFieldReadings,
 } from '@/src/utils/exercises/formIdentificationHelpers';
 import { getExerciseDisplayForm, hasSelectedForm } from '@/src/utils/exercises/formSelection';
 import { getGeneratedFormIdentificationConfigurationMessages } from '@/src/utils/exercises/formIdentificationConfiguration';
@@ -259,19 +259,8 @@ const GeneratedFormIdentificationEditorView: React.FC<{
             const prepared = prepareGeneratedFormIdentificationWord(editingContent, word);
             const wordSteps = prepared?.steps ?? [];
 
-            let primaryAnswersDisplay = '';
-            let optionalAnswersDisplay = '';
-
-            if (isSingleField && prepared) {
-              const formatPath = (path: Record<string, string | undefined>) =>
-                wordSteps
-                  .map(step => (path[step] ? getDisplayForm(step, path[step]) : null))
-                  .filter(Boolean)
-                  .join(',');
-
-              primaryAnswersDisplay = prepared.primary.map(formatPath).filter(Boolean).join(';');
-              optionalAnswersDisplay = prepared.optional.map(formatPath).filter(Boolean).join(';');
-            }
+            const optionalAnswersDisplay =
+              isSingleField && prepared && formatSingleFieldReadings(wordSteps, prepared.optional);
 
             const displayWord = getExerciseDisplayForm(word);
 
@@ -286,7 +275,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                     {isSingleField ? (
                       <>
                         <div className="text-gray-600">
-                          <strong>Answer:</strong> {primaryAnswersDisplay}
+                          <strong>Answer:</strong> {prepared && formatSingleFieldReadings(wordSteps, prepared.primary)}
                         </div>
                         {optionalAnswersDisplay && (
                           <div className="text-gray-500 text-xs">

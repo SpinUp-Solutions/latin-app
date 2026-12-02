@@ -137,7 +137,7 @@ describe('indeclinable editor quick-fill presets', () => {
       },
     });
     render(<WordEditPanel word={word} onSave={onSave} updating={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Fill Positive (Singular Only)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fill Positive (Singular)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -169,7 +169,7 @@ describe('indeclinable editor quick-fill presets', () => {
 
     render(<WordEditPanel word={nequam} onSave={onSave} updating={false} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fill Positive (Plural Only)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fill Positive (Plural)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());

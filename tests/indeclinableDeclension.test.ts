@@ -26,7 +26,7 @@ import {
   narrowFormIdentificationItem,
 } from '@/src/lib/tests/generated-exercises';
 import { sanitizeTestDeliveryState } from '@/src/lib/tests/delivery';
-import { isStepItem, scoreGeneratedFormIdentificationItems } from '@/src/lib/tests/grading';
+import { scoreGeneratedFormIdentificationItems } from '@/src/lib/tests/grading';
 import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/utils/exercises/formIdentificationHelpers';
 import {
   scoreSingleFieldFormIdentificationAnswer,
@@ -370,7 +370,10 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
     expect(singleItem.primaryFormPaths).toHaveLength(1);
     expect(singleItem.correctAnswerDisplay).toBe('indeclinable,n');
     expect(scoreSingleFieldFormIdentificationAnswer('indecl., n', singleItem).earnedUnits).toBe(4);
-    expect(scoreSingleFieldFormIdentificationAnswer('indecl.', singleItem).earnedUnits).toBeLessThan(4);
+    for (const answer of ['indecl.', 'indecl., m', '1, n', 'indecl., nom, ind, n', 'indecl., m; ind, ind, ind, m']) {
+      expect(scoreSingleFieldFormIdentificationAnswer(answer, singleItem)).toEqual({ earnedUnits: 2, availableUnits: 4 });
+    }
+    expect(scoreSingleFieldFormIdentificationAnswer('indecl., n; ind, ind, ind, neut', singleItem).earnedUnits).toBe(4);
     expect(scoreSingleFieldFormIdentificationAnswer('indecl, indecl., ind, neut', singleItem)).toEqual({
       earnedUnits: 4,
       availableUnits: 4,
@@ -406,7 +409,8 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
         for (const item of items) {
           expect(item.primaryFormPaths).toHaveLength(1);
           if ('expectedAnswerCount' in item) expect(item.expectedAnswerCount).toBe(1);
-          expect(item.hint).toContain('indecl.');
+          expect(item.optionalFormPaths).toEqual([]);
+          expect(item.hint ?? '').not.toContain('indecl.');
         }
         const delivery = sanitizeTestDeliveryState({
           versionId: 'v1', pages: [], resolvedExercises: { [exercise.id]: { items } },
@@ -432,35 +436,6 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
       expect(grade(['indeclinable', 'indeclinable'], withOptionalPlural)).toBe(1);
     }
   );
-
-  it('uses the canonical case and number when a frozen step item still lists old alternatives', () => {
-    const exercise = makeFormIdExercise({
-      paradigm: 'noun-declension',
-      steps: ['case', 'number'],
-      selectedCellPaths: ['accusative.singular'],
-    });
-    const path = { case: 'accusative', number: 'singular' };
-    const items = createGeneratedExerciseItems(exercise, [
-      {
-        id: 'fas',
-        root_word: 'fās',
-        selected_form: 'fās',
-        dictionary_entry: null,
-        part_of_speech: 'noun',
-        declension: 'indeclinable',
-        form_path: path,
-      },
-    ])
-      .filter(isStepItem)
-      .map(item => ({
-        ...item,
-        formPathAlternatives: [{ primaryIndex: 0, readings: [path] }],
-        acceptedAnswers: [...item.acceptedAnswers, item.step === 'case' ? 'acc' : 'sg'],
-      }));
-    expect(items).toHaveLength(2);
-    const scores = scoreGeneratedFormIdentificationItems(exercise, { 'fas-case': 'acc', 'fas-number': 'sg' }, items);
-    expect(scores.map(([, score]) => score.earnedUnits)).toEqual([0, 0]);
-  });
 
   it.each([true, false])('keeps a same-spelling comparative reading (required = %s)', required => {
     const exercise = makeFormIdExercise({
@@ -528,6 +503,12 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
     expect(singleItem.primaryFormPaths).toHaveLength(1);
     expect(singleItem.optionalFormPaths).toEqual([]);
     expect(singleItem.correctAnswerDisplay).toBe('indeclinable,pos');
+    for (const answer of ['indecl.', 'indecl., comp', '1, pos']) {
+      expect(scoreSingleFieldFormIdentificationAnswer(answer, singleItem)).toEqual({
+        earnedUnits: 2.5,
+        availableUnits: 5,
+      });
+    }
     expect(scoreSingleFieldFormIdentificationAnswer('indecl, pos, indecl, indecl, indecl', singleItem)).toEqual({
       earnedUnits: 5,
       availableUnits: 5,

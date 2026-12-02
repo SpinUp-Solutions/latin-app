@@ -24,7 +24,6 @@ import {
   validateMultiAnswerStep,
   validatePartialMultiAnswerPaths,
 } from '@/src/utils/exercises/generatedFormIdentificationExercise';
-import { getIndeclinableHint } from '@/src/utils/exercises/formIdentificationHelpers';
 import { normalizeAnswer } from '@/src/utils/exercises/helpers';
 import { formatLabel } from '@/src/utils/label-formatter';
 import type {
@@ -56,13 +55,6 @@ const getExpectedAnswerCount = (item: ResolvedFormIdentificationItem) => {
   if (Array.isArray(paths)) return paths.length;
   return typeof explicit === 'number' && explicit > 0 ? explicit : 1;
 };
-
-const morphologyHint = (item: ResolvedFormIdentificationItem) =>
-  getIndeclinableHint(
-    'acceptedAnswers' in item ? [...item.primaryFormPaths, ...item.optionalFormPaths] : item.primaryFormPaths,
-    'step' in item ? [item.step] : item.steps,
-    !('step' in item)
-  );
 
 const GeneratedFormIdentificationExerciseComponent: React.FC<Props> = props => (
   <GeneratedExerciseItems
@@ -259,7 +251,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     };
     // A shown answer stays until the student acknowledges it.
     const missLevel = levelAfterMisses((failures[itemIndex] ?? 0) + 1);
-    if (!correct && revealsHintOrAnswer(missLevel, morphologyHint(currentItem), correctAnswerOf(currentItem))) {
+    if (!correct && revealsHintOrAnswer(missLevel, undefined, correctAnswerOf(currentItem))) {
       awaitConfirmation(afterAdvance);
       return;
     }
@@ -412,12 +404,12 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
             disabled={isProcessing || resetRequired}
           />
 
+          {/* No hint is passed: a word's definition does not help identify its form. */}
           {!testAnswerMode && (
             <FeedbackDisplay
               isCorrect={isCorrect}
               message={feedbackMessage}
               level={feedbackLevel}
-              hint={morphologyHint(currentItem)}
               correctAnswer={correctAnswerOf(currentItem)}
               showExplanation={showExplanation}
               onContinue={(isCorrect || queueEnabled) && isAwaitingConfirmation ? confirmAdvance : undefined}

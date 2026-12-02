@@ -828,7 +828,7 @@ const WordEditor: React.FC<WordEditPanelProps> = ({
                               variant="outline"
                               disabled={indeclinableSurfaceForms.length === 0}
                               onClick={() => handleApplyAdjectivePreset('plural')}>
-                              Fill Positive (Plural Only)
+                              Fill Positive (Plural)
                             </Button>
                             <Button
                               type="button"
@@ -836,7 +836,7 @@ const WordEditor: React.FC<WordEditPanelProps> = ({
                               variant="outline"
                               disabled={indeclinableSurfaceForms.length === 0}
                               onClick={() => handleApplyAdjectivePreset('singular')}>
-                              Fill Positive (Singular Only)
+                              Fill Positive (Singular)
                             </Button>
                             <Button
                               type="button"

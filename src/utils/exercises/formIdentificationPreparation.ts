@@ -116,9 +116,10 @@ export function prepareGeneratedFormIdentificationWord(
     };
   };
 
+  const seen = new Set<string>();
   return {
     steps,
-    primary: deduplicatePathsBySteps(enrichedPrimary.map(answerPath), steps),
-    optional: deduplicatePathsBySteps(enrichedOptional.map(answerPath), steps),
+    primary: deduplicatePathsBySteps(enrichedPrimary.map(answerPath), steps, seen),
+    optional: deduplicatePathsBySteps(enrichedOptional.map(answerPath), steps, seen),
   };
 }

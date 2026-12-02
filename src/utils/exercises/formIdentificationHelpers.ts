@@ -142,9 +142,9 @@ export function getFallbackAnswerableStepsForWord(
  */
 export function deduplicatePathsBySteps(
   paths: Array<Record<string, string | undefined>>,
-  steps: FormIdentificationStep[]
+  steps: FormIdentificationStep[],
+  seen = new Set<string>()
 ): Array<Record<string, string | undefined>> {
-  const seen = new Set<string>();
   return paths.filter(path => {
     const key = steps.map(step => (path[step] || '').toLowerCase().trim()).join('|');
     if (seen.has(key)) return false;
@@ -449,24 +449,20 @@ export const getDisplayForm = (step: FormIdentificationStep, value: string): str
   return variants ? variants[variants.length - 1] : value;
 };
 
-export function getIndeclinableHint(
-  paths: FormIdentificationItem['primaryFormPaths'],
+export function formatSingleFieldReadings(
   steps: FormIdentificationStep[],
-  singleField = false
-): string | undefined {
-  if (!paths.some(path => steps.some(step => path[step] === 'indeclinable'))) return undefined;
-  return singleField
-    ? 'Enter “indeclinable” or “indecl.” once for the indeclinable parts of a reading.'
-    : 'Enter “indeclinable” or “indecl.” for an indeclinable reading of this step.';
+  paths: FormIdentificationItem['primaryFormPaths']
+) {
+  return paths
+    .map(path =>
+      compactReadingSteps(steps, path)
+        .map(step => getDisplayForm(step, path[step] ?? ''))
+        .join(',')
+    )
+    .join(';');
 }
 
-export const getHintForStep = (
-  word: ExerciseWordResponse,
-  step: FormIdentificationStep,
-  paths: FormIdentificationItem['primaryFormPaths'] = []
-): string | undefined => {
-  const hint = getIndeclinableHint(paths, [step]);
-  if (hint) return hint;
+export const getHintForStep = (word: ExerciseWordResponse, step: FormIdentificationStep): string | undefined => {
   if (word.definitions && word.definitions.length > 0) {
     return word.definitions.join('; ');
   }
