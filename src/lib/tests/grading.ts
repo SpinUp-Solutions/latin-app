@@ -249,14 +249,7 @@ export function scoreGeneratedFormIdentificationItems(
           if (completedItems.every(entry => slots[entry.stepIndex])) {
             const completedSlots = completedItems.map(entry => slots[entry.stepIndex]!);
             const completedSteps = completedItems.map(entry => entry.step);
-            if (
-              validatePartialMultiAnswerPaths(
-                completedSlots,
-                completedSteps,
-                item.primaryFormPaths,
-                item.formPathAlternatives
-              ).isCorrect
-            ) {
+            if (validatePartialMultiAnswerPaths(completedSlots, completedSteps, item.primaryFormPaths).isCorrect) {
               earnedFraction = 1;
             }
           }

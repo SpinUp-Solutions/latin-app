@@ -159,18 +159,6 @@ export function compactReadingSteps(steps: FormIdentificationStep[], path: Recor
   return steps.filter(step => step === firstInvariant || path[step] !== 'indeclinable');
 }
 
-/** Each group occupies one answer slot, regardless of how many readings it accepts. */
-export function requiredReadingGroups(
-  primary: FormIdentificationItem['primaryFormPaths'],
-  alternatives: FormIdentificationItem['formPathAlternatives']
-) {
-  const groups = primary.map(path => [path]);
-  for (const { primaryIndex, readings } of alternatives ?? []) {
-    groups[primaryIndex]?.push(...readings);
-  }
-  return groups;
-}
-
 export function extractStepValuesFromPaths(
   formPaths: Array<Record<string, string | undefined>>,
   step: FormIdentificationStep
@@ -468,8 +456,8 @@ export function getIndeclinableHint(
 ): string | undefined {
   if (!paths.some(path => steps.some(step => path[step] === 'indeclinable'))) return undefined;
   return singleField
-    ? 'You can enter “indecl.” once for the indeclinable parts of a reading.'
-    : 'You can enter “indecl.” for an indeclinable reading of this step.';
+    ? 'Enter “indeclinable” or “indecl.” once for the indeclinable parts of a reading.'
+    : 'Enter “indeclinable” or “indecl.” for an indeclinable reading of this step.';
 }
 
 export const getHintForStep = (

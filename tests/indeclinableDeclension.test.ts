@@ -26,7 +26,7 @@ import {
   narrowFormIdentificationItem,
 } from '@/src/lib/tests/generated-exercises';
 import { sanitizeTestDeliveryState } from '@/src/lib/tests/delivery';
-import { scoreGeneratedFormIdentificationItems } from '@/src/lib/tests/grading';
+import { isStepItem, scoreGeneratedFormIdentificationItems } from '@/src/lib/tests/grading';
 import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/utils/exercises/formIdentificationHelpers';
 import {
   scoreSingleFieldFormIdentificationAnswer,
@@ -378,7 +378,7 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
   });
 
   it.each(['step-by-step', 'multi-answer', 'single-field'] as const)(
-    'grades one coherent reading or the shortcut for fās in %s mode',
+    'requires indeclinable for the case and number of fās in %s mode',
     mode => {
       const exercise = makeFormIdExercise({
         paradigm: 'noun-declension',
@@ -413,7 +413,6 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
         });
         for (const prompt of delivery.resolvedExercises[exercise.id].items) {
           expect(prompt).toMatchObject({ expectedAnswerCount: 1 });
-          expect(prompt).not.toHaveProperty('formPathAlternatives');
         }
         const answers = Object.fromEntries(
           items.map((item, index) => [item.id, mode === 'single-field' ? parts.join(', ') : parts[index]])
@@ -423,15 +422,45 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
           0
         );
       }
-      expect(grade(['acc', 'sg'])).toBe(1);
+      expect(grade(['acc', 'sg'])).toBe(0);
+      expect(grade(['nominative', 'singular'])).toBe(0);
       expect(grade(['indecl.', 'indecl'])).toBe(1);
       if (mode === 'single-field') expect(grade(['indecl.'])).toBe(1);
-      expect(grade(['acc', 'pl'])).toBeLessThan(1);
+      expect(grade(['acc', 'pl'])).toBe(0);
       const withOptionalPlural = { ...word, optional_form_paths: [{ case: 'nominative', number: 'plural' }] };
-      expect(grade(['nom', 'pl'], withOptionalPlural)).toBe(1);
-      expect(grade(['acc', 'pl'], withOptionalPlural)).toBeLessThan(1);
+      expect(grade(['nom', 'pl'], withOptionalPlural)).toBe(0);
+      expect(grade(['indeclinable', 'indeclinable'], withOptionalPlural)).toBe(1);
     }
   );
+
+  it('uses the canonical case and number when a frozen step item still lists old alternatives', () => {
+    const exercise = makeFormIdExercise({
+      paradigm: 'noun-declension',
+      steps: ['case', 'number'],
+      selectedCellPaths: ['accusative.singular'],
+    });
+    const path = { case: 'accusative', number: 'singular' };
+    const items = createGeneratedExerciseItems(exercise, [
+      {
+        id: 'fas',
+        root_word: 'fās',
+        selected_form: 'fās',
+        dictionary_entry: null,
+        part_of_speech: 'noun',
+        declension: 'indeclinable',
+        form_path: path,
+      },
+    ])
+      .filter(isStepItem)
+      .map(item => ({
+        ...item,
+        formPathAlternatives: [{ primaryIndex: 0, readings: [path] }],
+        acceptedAnswers: [...item.acceptedAnswers, item.step === 'case' ? 'acc' : 'sg'],
+      }));
+    expect(items).toHaveLength(2);
+    const scores = scoreGeneratedFormIdentificationItems(exercise, { 'fas-case': 'acc', 'fas-number': 'sg' }, items);
+    expect(scores.map(([, score]) => score.earnedUnits)).toEqual([0, 0]);
+  });
 
   it.each([true, false])('keeps a same-spelling comparative reading (required = %s)', required => {
     const exercise = makeFormIdExercise({

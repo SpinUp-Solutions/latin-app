@@ -201,8 +201,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
         correct = validatePartialMultiAnswerPaths(
           slots,
           item.steps.slice(0, item.stepIndex + 1),
-          item.primaryFormPaths,
-          item.formPathAlternatives
+          item.primaryFormPaths
         ).isCorrect;
         if (correct) setMultiAnswerSlots(previous => ({ ...previous, [item.wordId]: slots }));
       }

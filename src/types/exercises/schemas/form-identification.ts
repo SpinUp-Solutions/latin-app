@@ -17,16 +17,6 @@ export const FormIdentificationStepSchema = z.enum([
 
 export type FormIdentificationStep = z.infer<typeof FormIdentificationStepSchema>;
 
-const FormPathsSchema = z.array(z.record(z.string(), z.string().optional()));
-const formPathFields = {
-  primaryFormPaths: FormPathsSchema,
-  optionalFormPaths: FormPathsSchema,
-  // Equivalent table readings for one required answer. Older frozen items have none.
-  formPathAlternatives: z
-    .array(z.object({ primaryIndex: z.number().int().nonnegative(), readings: FormPathsSchema }))
-    .optional(),
-};
-
 export const FormIdentificationItemSchema = z.object({
   id: z.string(),
   wordId: z.string(),
@@ -39,7 +29,8 @@ export const FormIdentificationItemSchema = z.object({
   correctAnswer: z.string(),
   acceptedAnswers: z.array(z.string()),
   hint: z.string().optional(),
-  ...formPathFields,
+  primaryFormPaths: z.array(z.record(z.string(), z.string().optional())),
+  optionalFormPaths: z.array(z.record(z.string(), z.string().optional())),
 });
 
 export type FormIdentificationItem = z.infer<typeof FormIdentificationItemSchema>;
@@ -55,7 +46,8 @@ export const SingleFieldFormIdentificationItemSchema = z.object({
   steps: z.array(FormIdentificationStepSchema),
   correctAnswerDisplay: z.string(),
   hint: z.string().optional(),
-  ...formPathFields,
+  primaryFormPaths: z.array(z.record(z.string(), z.string().optional())),
+  optionalFormPaths: z.array(z.record(z.string(), z.string().optional())),
 });
 
 export type SingleFieldFormIdentificationItem = z.infer<typeof SingleFieldFormIdentificationItemSchema>;
@@ -72,7 +64,8 @@ export const MultiAnswerFormIdentificationItemSchema = z.object({
   steps: z.array(FormIdentificationStepSchema),
   stepIndex: z.number(),
   totalSteps: z.number(),
-  ...formPathFields,
+  primaryFormPaths: z.array(z.record(z.string(), z.string().optional())),
+  optionalFormPaths: z.array(z.record(z.string(), z.string().optional())),
   hint: z.string().optional(),
   expectedAnswerCount: z.number(),
   correctAnswerDisplay: z.string(),

@@ -19,7 +19,6 @@ export interface PreparedFormIdentificationWord {
   steps: ReturnType<typeof getAnswerableStepsForWord>;
   primary: FormPath[];
   optional: FormPath[];
-  formPathAlternatives?: FormIdentificationItem['formPathAlternatives'];
 }
 
 const getPaths = (word: ExerciseWordResponse) => ({
@@ -105,48 +104,21 @@ export function prepareGeneratedFormIdentificationWord(
   );
 
   if (enrichedPrimary.length === 0) return null;
-  if (!isInvariantIndeclinableForm(word)) {
+  const invariant = isInvariantIndeclinableForm(word);
+  const answerPath = (path: FormPath): FormPath => {
+    if (!invariant || (path.degree && path.degree !== 'positive')) return path;
     return {
-      steps,
-      primary: deduplicatePathsBySteps(enrichedPrimary, steps),
-      optional: deduplicatePathsBySteps(enrichedOptional, steps),
+      ...path,
+      declension: 'indeclinable',
+      case: 'indeclinable',
+      number: 'indeclinable',
+      ...(word.part_of_speech === 'adjective' ? { gender: 'indeclinable' } : {}),
     };
-  }
+  };
 
-  const canonical = (path: FormPath): FormPath =>
-    path.degree && path.degree !== 'positive'
-      ? path
-      : {
-          ...path,
-          declension: 'indeclinable',
-          case: 'indeclinable',
-          number: 'indeclinable',
-          ...(word.part_of_speech === 'adjective' ? { gender: 'indeclinable' } : {}),
-        };
-  const primary = deduplicatePathsBySteps(enrichedPrimary.map(canonical), steps);
-  const optional: FormPath[] = [];
-  const readingsBySlot = new Map<number, FormPath[]>();
-  for (const reading of [...enrichedPrimary, ...enrichedOptional]) {
-    const answer = canonical(reading);
-    const hasAlternative = steps.some(step => reading[step] !== answer[step]);
-    const slot = primary.findIndex(path => steps.every(step => path[step] === answer[step]));
-    if (slot < 0) {
-      optional.push(answer);
-      if (hasAlternative) optional.push(reading);
-    } else if (hasAlternative) {
-      const alternatives = readingsBySlot.get(slot) ?? [];
-      alternatives.push(reading);
-      readingsBySlot.set(slot, alternatives);
-    }
-  }
-  const formPathAlternatives = Array.from(readingsBySlot, ([primaryIndex, readings]) => ({
-    primaryIndex,
-    readings: deduplicatePathsBySteps(readings, steps),
-  }));
   return {
     steps,
-    primary,
-    optional: deduplicatePathsBySteps(optional, steps),
-    ...(formPathAlternatives.length ? { formPathAlternatives } : {}),
+    primary: deduplicatePathsBySteps(enrichedPrimary.map(answerPath), steps),
+    optional: deduplicatePathsBySteps(enrichedOptional.map(answerPath), steps),
   };
 }
