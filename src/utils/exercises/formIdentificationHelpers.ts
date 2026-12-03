@@ -181,19 +181,15 @@ export function filterPathsByPreviousAnswers<T extends Record<string, string | u
     previousEntries.every(([step, userAnswer]) => {
       const pathValue = path[step];
       if (!pathValue) return false;
-      return getAcceptedAnswersForStep(step as FormIdentificationStep, pathValue, path)
+      return getAcceptedAnswersForStep(step as FormIdentificationStep, pathValue)
         .map(normalizeAnswer)
         .includes(normalizeAnswer(userAnswer));
     })
   );
 }
 
-export function getAcceptedAnswersForMultipleValues(
-  step: FormIdentificationStep,
-  correctValues: string[],
-  path?: Record<string, string | undefined>
-): string[] {
-  return [...new Set(correctValues.flatMap(value => getAcceptedAnswersForStep(step, value, path)))];
+export function getAcceptedAnswersForMultipleValues(step: FormIdentificationStep, correctValues: string[]): string[] {
+  return [...new Set(correctValues.flatMap(value => getAcceptedAnswersForStep(step, value)))];
 }
 
 export function formatPrimaryAnswersDisplay(
@@ -244,8 +240,11 @@ const numberNames = (number: string) => NUMBER_NAMES[number] ?? [number];
 const INDECLINABLE_FORM_VARIANTS = ['indecl.', 'indecl', 'indec.', 'indec', 'ind.', 'ind', 'indeclinable'];
 const INDECLINABLE_DECLENSION_VARIANTS = ['indeclinable declension', ...INDECLINABLE_FORM_VARIANTS];
 
-/** Every name with and without the noun ("3rd declension", "3rd"), ending on the bare names. */
-const withNoun = (names: string[], noun: string) => [...names.map(name => `${name} ${noun}`), ...names];
+/** Every name with and without the noun ("3rd declension", "3rd decl.", "3rd"), ending on the bare names. */
+const withNoun = (names: string[], ...nouns: string[]) => [
+  ...nouns.flatMap(noun => names.map(name => `${name} ${noun}`)),
+  ...names,
+];
 
 type VariantMap = Record<string, string[]>;
 
@@ -285,7 +284,7 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
       return;
     }
     const names = numberNames(value.replace('-istem', ''));
-    declension[value] = withNoun(names, 'declension');
+    declension[value] = withNoun(names, 'declension', 'decl.');
     if (value.endsWith('-istem')) {
       declension[value].push(...names.flatMap(name => [`${name}-istem`, `${name} i-stem`, `${name} istem`]));
     }
@@ -297,7 +296,7 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
     }
     const [first, second] = value.split('-');
     if (!second) {
-      declension[value] = withNoun(numberNames(first), 'declension');
+      declension[value] = withNoun(numberNames(first), 'declension', 'decl.');
       return;
     }
     const seconds = numberNames(second);
@@ -306,7 +305,7 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
       `${name} and ${seconds[index]}`,
       `${name}-${seconds[index]}`,
     ]);
-    declension[value] = withNoun(['2-1-2', ...names], 'declension');
+    declension[value] = withNoun(['2-1-2', ...names], 'declension', 'decl.');
   });
 
   const conjugation: VariantMap = {};
@@ -449,17 +448,8 @@ const variantsFor = (step: FormIdentificationStep, value: string): string[] | un
   return ANSWER_VARIANTS[step]?.[step === 'gender' ? normalizeGenderKey(normalized) : normalized];
 };
 
-export function getAcceptedAnswersForStep(
-  step: FormIdentificationStep,
-  correctAnswer: string,
-  path?: Record<string, string | undefined>
-): string[] {
-  const aliases = variantsFor(step, correctAnswer) ?? [correctAnswer];
-  // Noun cells have case and number. Adjective cells also have degree, even for the shared class "3".
-  if (step !== 'declension' || !path?.case || !path.number || 'degree' in path) return aliases;
-  const names = NUMBER_NAMES[correctAnswer.replace(/-istem$/, '')];
-  return Array.isArray(names) ? [...names.map(name => `${name} decl.`), ...aliases] : aliases;
-}
+export const getAcceptedAnswersForStep = (step: FormIdentificationStep, correctAnswer: string): string[] =>
+  variantsFor(step, correctAnswer) ?? [correctAnswer];
 
 export const getDisplayForm = (step: FormIdentificationStep, value: string): string => {
   const variants = variantsFor(step, value);

@@ -186,11 +186,10 @@ function stepAnswers(
 ) {
   return {
     correctAnswer: formatPrimaryAnswersDisplay(primary, step) || formatPrimaryAnswersDisplay(optional, step),
-    acceptedAnswers: getAcceptedAnswersForMultipleValues(
-      step,
-      [...extractStepValuesFromPaths(primary, step), ...extractStepValuesFromPaths(optional, step)],
-      primary[0] ?? optional[0]
-    ),
+    acceptedAnswers: getAcceptedAnswersForMultipleValues(step, [
+      ...extractStepValuesFromPaths(primary, step),
+      ...extractStepValuesFromPaths(optional, step),
+    ]),
   };
 }
 

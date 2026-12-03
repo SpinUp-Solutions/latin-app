@@ -101,7 +101,7 @@ function prepareSingleFieldReading(
   path: SingleFieldFormIdentificationItem['primaryFormPaths'][number]
 ) {
   const values = steps.map(step =>
-    path[step] ? getAcceptedAnswersForStep(step, path[step], path).map(normalizeAnswer) : []
+    path[step] ? getAcceptedAnswersForStep(step, path[step]).map(normalizeAnswer) : []
   );
   const fields = compactReadingSteps(steps, path).map(step =>
     path[step] === 'indeclinable'
@@ -201,7 +201,7 @@ export function scoreMultiAnswerSteps(items: MultiAnswerFormIdentificationItem[]
     [primary, ...(first.readingAlternatives?.[index] ?? [])].map(path =>
       items.map(({ step }) => {
         const value = path[step];
-        return value ? getAcceptedAnswersForStep(step, value, path).map(normalizeAnswer) : [];
+        return value ? getAcceptedAnswersForStep(step, value).map(normalizeAnswer) : [];
       })
     )
   );
@@ -243,7 +243,7 @@ export const validateMultiAnswerStep = (userAnswer: string, currentItem: MultiAn
   const normalizedUserParts = userParts.map(normalizeAnswer);
   const acceptedByPath = primaryPaths.map((path, index) =>
     [path, ...(validatedItem.readingAlternatives?.[index] ?? [])].flatMap(reading =>
-      getAcceptedAnswersForStep(step, reading[step] ?? '', reading).map(normalizeAnswer)
+      getAcceptedAnswersForStep(step, reading[step] ?? '').map(normalizeAnswer)
     )
   );
   const userAssignedToPath = Array<number>(acceptedByPath.length).fill(-1);
@@ -297,7 +297,7 @@ export const validatePartialMultiAnswerPaths = (
           const userValue = normalizeAnswer(partialPath[step] || '');
           const primaryValue = primaryPath[step];
           if (!primaryValue) return false;
-          return getAcceptedAnswersForStep(step, primaryValue, primaryPath).map(normalizeAnswer).includes(userValue);
+          return getAcceptedAnswersForStep(step, primaryValue).map(normalizeAnswer).includes(userValue);
         })
       );
 
