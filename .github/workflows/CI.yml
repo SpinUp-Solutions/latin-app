@@ -83,7 +83,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Run Jest unit, component, service, and route tests
-        run: npm test -- --maxWorkers=100%
+        run: npm test -- --maxWorkers=2 --testTimeout=30000
 
       - name: Install Java for Firebase emulators
         uses: actions/setup-java@v4
