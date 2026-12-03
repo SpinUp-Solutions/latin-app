@@ -8,7 +8,7 @@ import {
 
 export const nonEmptyIdSchema = z.string().trim().min(1);
 export const firestoreDocumentIdSchema = nonEmptyIdSchema.refine(
-  id => id !== '.' && id !== '..' && !id.includes('/'),
+  id => id !== '.' && id !== '..' && !id.includes('/') && !/^__[\s\S]*__$/.test(id) && utf8ByteLength(id) <= 1500,
   'ID must be a single Firestore document path segment'
 );
 export const passingPercentageSchema = z.number().int().min(1).max(100).nullable();

@@ -1,10 +1,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- In-memory Firestore test adapter. */
 jest.mock('firebase-admin/firestore', () => ({
+  Timestamp: class Timestamp {},
   FieldPath: { documentId: () => '__name__' },
   FieldValue: { serverTimestamp: () => new Date() },
 }));
-import { serialize, deserialize } from 'node:v8';
-const structuredClone = <T>(value: T): T => deserialize(serialize(value));
+import { executeTeacherTool } from '@/src/lib/mcp/audit.server';
+import { MCP_AUDIT_LOG_COLLECTION } from '@/shared/constants/firestore';
+import { vocabularyTools } from '@/src/lib/mcp/vocabulary-tools.server';
+const structuredClone = <T>(value: T): T => {
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  if (Array.isArray(value)) return value.map(structuredClone) as T;
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, structuredClone(v)])) as T;
+  return value;
+};
 import type { NextRequest } from 'next/server';
 jest.mock('next/server', () => ({
   NextResponse: {
@@ -29,6 +38,7 @@ class MemoryDb {
   writes: number[] = [];
   queryReads: Array<{ collection: string; limit: number; count: number }> = [];
   failAfterPublication = false;
+  private autoId = 0;
   collection(name: string) {
     const query = (
       filters: Array<[string, string, unknown]> = [],
@@ -38,7 +48,7 @@ class MemoryDb {
       cursor?: { id: string; data: () => Data },
       fields?: string[]
     ): any => ({
-      doc: (id: string) => this.ref(`${name}/${id}`),
+      doc: (id = 'auto-' + ++this.autoId) => this.ref(`${name}/${id}`),
       where: (field: string, op: string, value: unknown) =>
         query([...filters, [field, op, value]], maximum, orderField, direction, cursor, fields),
       orderBy: (field: string, order = 'asc') => query(filters, maximum, field, order, cursor, fields),
@@ -93,7 +103,21 @@ class MemoryDb {
     return query();
   }
   ref(path: string): any {
-    return { path, id: path.split('/').at(-1), get: async () => this.snapshot(path) };
+    const parent = path.split('/').slice(0, -1);
+    return {
+      path,
+      id: path.split('/').at(-1),
+      parent: { path: parent.join('/'), id: parent.at(-1) },
+      get: async () => this.snapshot(path),
+      collection: (name: string) => this.collection(path + '/' + name),
+      create: async (data: Data) => {
+        if (this.docs.has(path)) throw new Error('Already exists');
+        this.docs.set(path, data);
+      },
+      update: async (data: Data) => {
+        this.docs.set(path, { ...this.docs.get(path), ...data });
+      },
+    };
   }
   snapshot(path: string): any {
     const data = this.docs.get(path);
@@ -340,7 +364,7 @@ test('large creation and membership updates use batches of at most 200 writes an
   const words = Array.from({ length: 650 }, (_, i) => `w${i}`);
   seed('large', words);
   const pool = await create({ wordDocIds: words, sourcePoolIds: ['large'] });
-  expect(mockDb.writes).toContain(200);
+  expect(mockDb.writes).toContain(199);
   expect((await read(pool.id)).wordDocIds).toHaveLength(650);
   const extra = Array.from({ length: 650 }, (_, i) => `e${i}`);
   seed('extra', extra);
@@ -562,4 +586,125 @@ test('rejects unauthorized catalog reads before querying any pool', async () => 
   const response = await listByCount();
   expect(response.status).toBe(401);
   expect(collection).not.toHaveBeenCalled();
+});
+
+describe('teacher pool tools', () => {
+  const run = (name: string, input: unknown) => {
+    const tool = vocabularyTools.find(tool => tool.name === name)!;
+    return tool.run(input, { db: mockDb as never, uid: 'teacher', grantId: 'g', client: 'claude' });
+  };
+
+  test('returns authored word and pool details, aggregate counts and summaries without private fields', async () => {
+    const listed = await run('list_pools', {});
+    expect(listed).toMatchObject({ pools: [{ id: 'lesson-3', metadata: { wordCount: 2 } }] });
+    for (const id of ['a', 'b'])
+      mockDb.docs.set(VOCABULARY_WORDS_COLLECTION + '/' + id, {
+        word: id,
+        part_of_speech: 'adverb',
+        translation: id,
+        createdAt: new Date(),
+        sort_key: id,
+        studentId: 'private',
+        attachments: 'private',
+      });
+    const result = await run('get_pool', { poolId: 'lesson-3' });
+    expect(result).toMatchObject({
+      actualWordCount: 2,
+      pool: {
+        wordDocIds: ['a', 'b'],
+        words: [
+          { id: 'a', word: 'a' },
+          { id: 'b', word: 'b' },
+        ],
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('private');
+    expect(await run('search_words', { countsOnly: true })).toMatchObject({ wordTypeCounts: { adverb: 2 } });
+    expect(await run('get_pool_paradigm_summary', { poolId: 'lesson-3' })).toMatchObject({
+      totalWords: 2,
+      posSummary: { adverb: 2 },
+    });
+    expect(await run('get_pool_summary', { poolId: 'lesson-3' })).toMatchObject({
+      id: 'lesson-3',
+      metadata: { wordCount: 2 },
+    });
+  });
+
+  test('applies a delta to the latest direct words while preserving links and metadata', async () => {
+    const combined = await create({ wordDocIds: ['own'] });
+    seed('extra', ['late', 'new']);
+    await updateLinkedPoolMembership(mockDb as never, combined.id, {}, { addWordDocIds: ['late'] });
+    const result = await run('update_pool', {
+      poolId: combined.id,
+      addWordIds: ['new'],
+      removeWordIds: ['own'],
+      wordDocIds: [],
+      sourcePoolIds: [],
+      isActive: false,
+      updatedBy: 'forged',
+    });
+    expect(result).toMatchObject({
+      directWordDocIds: ['late', 'new'],
+      wordDocIds: ['a', 'b', 'late', 'new'],
+      sourcePoolIds: ['lesson-3'],
+      metadata: { wordCount: 4, isActive: true },
+    });
+    expect(mockDb.docs.get(poolPath(combined.id))?.metadata.updatedBy).toBe('teacher');
+    await expect(run('update_pool', { poolId: combined.id, removeWordIds: ['a'] })).rejects.toMatchObject({
+      code: 'VOCABULARY_POOL_INHERITED_WORD',
+    });
+  });
+
+  test('rejects unsafe path segments in input and persisted memberships before following them', async () => {
+    const before = mockDb.writes.length;
+    expect(() => run('update_pool', { poolId: 'lesson-3', addWordIds: ['child/sub/id'] })).toThrow();
+    expect(() =>
+      run('create_pool_from_pools', {
+        name: 'Pool',
+        description: 'Words',
+        sourcePoolIds: ['__private__'],
+        requestId: 'retry-key',
+      })
+    ).toThrow();
+    seed('bad', ['a'], ['child/sub/id']);
+    await expect(run('get_pool', { poolId: 'bad' })).rejects.toMatchObject({ code: 'VOCABULARY_POOL_LINK_INVALID' });
+    await expect(run('update_pool', { poolId: 'lesson-3', addWordIds: ['missing'] })).rejects.toMatchObject({
+      code: 'VOCABULARY_POOL_WORDS_MISSING',
+    });
+    expect(mockDb.writes).toHaveLength(before);
+  });
+
+  test('publishes a large ordinary pool from bounded revision batches through the supplied database', async () => {
+    const words = Array.from({ length: 310 }, (_, i) => 'word-' + i);
+    for (const id of words) mockDb.docs.set(VOCABULARY_WORDS_COLLECTION + '/' + id, { word: id });
+    const result = await executeTeacherTool(
+      vocabularyTools.find(t => t.name === 'create_pool')!,
+      { name: 'Large', description: 'Reader', wordDocIds: words },
+      { db: mockDb as never, uid: 'teacher', grantId: 'g', client: 'claude' }
+    );
+    expect(result).toMatchObject({ metadata: { wordCount: 310 }, wordDocIds: words });
+    expect(Math.max(...mockDb.writes)).toBeLessThanOrEqual(200);
+    const auditDocs = [...mockDb.docs]
+      .filter(([path]) => path.startsWith(MCP_AUDIT_LOG_COLLECTION + '/'))
+      .map(([, doc]) => doc);
+    expect(auditDocs).toEqual(
+      expect.arrayContaining([expect.objectContaining({ tool: 'create_pool', outcome: 'ok', actorUid: 'teacher' })])
+    );
+    const targets = auditDocs.flatMap(doc => doc.targets);
+    expect(targets.filter(target => target.collection === VOCABULARY_WORDS_COLLECTION)).toHaveLength(310);
+    expect(targets).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          docId: words[0],
+          before: { word: words[0] },
+          after: { word: words[0], _poolReferenceRevision: 1 },
+        }),
+        expect.objectContaining({
+          collection: VOCABULARY_POOL_COLLECTION,
+          before: null,
+          after: expect.objectContaining({ name: 'Large' }),
+        }),
+      ])
+    );
+  });
 });

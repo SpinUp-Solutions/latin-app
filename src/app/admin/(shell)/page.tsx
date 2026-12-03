@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FileCheck2,
   LibraryBig,
+  Plug,
   Plus,
   type LucideIcon,
 } from 'lucide-react';
@@ -132,6 +133,12 @@ function AdministrationPage() {
 
         <DashboardSection title="System">
           <div className="grid items-start gap-6 lg:grid-cols-2">
+            <DashboardCard
+              icon={Plug}
+              title="AI connections"
+              description="Manage connector access and review write history.">
+              <DashboardLink href="/admin/ai-connections">Manage AI connections</DashboardLink>
+            </DashboardCard>
             <DashboardCard
               icon={ClipboardList}
               title="Diagramming Audit"

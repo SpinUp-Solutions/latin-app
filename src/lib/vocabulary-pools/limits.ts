@@ -1,3 +1,6 @@
+/** Keep one of the 200 writes available for the transaction audit record. */
+export const POOL_TRANSACTION_CONTENT_WRITES = 199;
+
 /** Leaves headroom below Firestore's 500-write transaction ceiling. */
 export const MAX_VOCABULARY_POOL_WORD_ADDITIONS = 400;
 

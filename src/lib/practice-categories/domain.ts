@@ -2,6 +2,7 @@ import type { PracticeLessonType } from '@/src/types/practice-category';
 import { PRACTICE_LESSON_TYPES } from '@/src/types/practice-category';
 
 export type CategorisableLessonCandidate = {
+  _deletionPending?: unknown;
   kind?: unknown;
   type?: unknown;
   isLive?: unknown;
@@ -24,7 +25,7 @@ export function isPracticeLessonType(type: unknown): type is PracticeLessonType 
 export function isCategorisableLesson(
   candidate: CategorisableLessonCandidate | null | undefined
 ): candidate is CategorisableLessonCandidate & { kind?: 'lesson'; type: PracticeLessonType } {
-  if (!candidate) return false;
+  if (!candidate || candidate._deletionPending) return false;
   const kind = candidate.kind === undefined ? 'lesson' : candidate.kind;
   return kind === 'lesson' && isPracticeLessonType(candidate.type);
 }

@@ -79,6 +79,10 @@ Jest runs unit and integration tests; pass a test path after `--runInBand` to ru
 
 Lessons and learning-path content are stored in Firestore and managed through the admin interface. Lesson pages combine authored content and interactive exercises; progress and assessment results are recorded for each student. See [AGENTS.md](AGENTS.md) for the repository's architecture, data-integrity and testing conventions.
 
+## Teacher AI connections
+
+Teachers with an existing admin account can use Claude or ChatGPT to search and edit Latin App content. The setup guide covers the connector URL, permissions, audit history and disconnect controls. [Teacher connector setup](docs/mcp-server-spec.md#connecting-a-teacher)
+
 ## Content and deployment safety
 
 The `functions:*` deployment scripts target configured Firebase projects and can change deployed services. Confirm the target before using them. Production-to-development content synchronization is a separate workflow: production is read-only, and apply, rollback and destructive maintenance require explicit authorization. Inspect the dry-run plan and the synchronization instructions before making changes; do not run these operations as part of ordinary setup.

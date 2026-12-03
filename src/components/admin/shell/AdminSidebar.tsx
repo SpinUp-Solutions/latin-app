@@ -13,6 +13,7 @@ import {
   Layers3,
   LayoutDashboard,
   LibraryBig,
+  Plug,
   Sparkles,
   SpellCheck,
   MessageSquare,
@@ -78,6 +79,7 @@ const navigationGroups: NavigationGroup[] = [
   {
     label: 'System',
     items: [
+      { href: '/admin/ai-connections', label: 'AI connections', icon: Plug },
       { href: '/admin/ai-evaluations', label: 'AI Evaluations', icon: Sparkles },
       { href: '/admin/vocab-autocomplete-evaluations', label: 'Vocab Autocomplete', icon: SpellCheck },
       { href: '/admin/diagramming-attempts', label: 'Diagramming Attempts', icon: ClipboardList },

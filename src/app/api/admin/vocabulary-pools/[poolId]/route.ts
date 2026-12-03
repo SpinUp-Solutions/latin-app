@@ -1,26 +1,5 @@
-import { z } from 'zod';
-import {
-  assertPoolHasNoDependents,
-  updateLinkedPoolMembership,
-  sourcePoolIdsSchema,
-  resolveVocabularyPool,
-} from '@/src/lib/vocabulary-pools/linked-pools.server';
-import { NextRequest, NextResponse } from 'next/server';
-import { adminDb } from '@/src/services/firebase-admin';
-import { FieldPath } from 'firebase-admin/firestore';
-import type { Word } from '@/src/types/admin-vocabulary';
-import { VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
-import { buildPoolSearchTokens } from '@/src/utils/vocabularyPoolSummary';
+import { routeErrorResponse } from '@/src/lib/route-error-response';
 import { verifyAdminAccess } from '@/src/lib/verifyAdminAccess';
-import { scanVocabularyPoolUsages } from '@/src/lib/vocabulary-pools/usage.server';
-import {
-  deletionChallengeDocumentId,
-  poolUsagesForScan,
-  validateVocabularyPoolDeletionChallenge,
-  VocabularyPoolDeletionError,
-  vocabularyPoolContentFingerprint,
-  vocabularyPoolUsageFingerprint,
-} from '@/src/lib/vocabulary-pools/deletion.server';
 import {
   DELETED_VOCABULARY_POOL_COLLECTION,
   VOCABULARY_POOL_ARCHIVE_COLLECTION,
@@ -29,6 +8,21 @@ import {
   writeVocabularyPoolWordArchive,
 } from '@/src/lib/vocabulary-pools/archive.server';
 import {
+  VOCABULARY_CONTENT_STATE_COLLECTION,
+  VOCABULARY_CONTENT_STATE_ID,
+  vocabularyContentRevision,
+} from '@/src/lib/vocabulary-pools/content-revision.server';
+import {
+  deletionChallengeDocumentId,
+  poolUsagesForScan,
+  validateVocabularyPoolDeletionChallenge,
+  vocabularyPoolContentFingerprint,
+  VocabularyPoolDeletionError,
+  vocabularyPoolUsageFingerprint,
+} from '@/src/lib/vocabulary-pools/deletion.server';
+import { getPool, updatePool, updatePoolSchema } from '@/src/lib/vocabulary-pools/detail.server';
+import { assertPoolHasNoDependents, resolveVocabularyPool } from '@/src/lib/vocabulary-pools/linked-pools.server';
+import {
   isVocabularyPoolCreationPending,
   VocabularyPoolStateError,
 } from '@/src/lib/vocabulary-pools/pool-state.server';
@@ -36,20 +30,11 @@ import {
   runVocabularyContentExclusiveMutation,
   runVocabularyContentMutation,
 } from '@/src/lib/vocabulary-pools/sync-lock.server';
-import {
-  VOCABULARY_CONTENT_STATE_COLLECTION,
-  VOCABULARY_CONTENT_STATE_ID,
-  vocabularyContentRevision,
-} from '@/src/lib/vocabulary-pools/content-revision.server';
-import { routeErrorResponse } from '@/src/lib/route-error-response';
+import { scanVocabularyPoolUsages } from '@/src/lib/vocabulary-pools/usage.server';
+import { adminDb } from '@/src/services/firebase-admin';
+import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
-
-const serializePoolMetadata = (metadata: FirebaseFirestore.DocumentData) => ({
-  ...metadata,
-  createdAt: metadata.createdAt?.toDate ? metadata.createdAt.toDate() : metadata.createdAt,
-  updatedAt: metadata.updatedAt?.toDate ? metadata.updatedAt.toDate() : metadata.updatedAt,
-});
 
 export async function GET(
   request: NextRequest,
@@ -59,104 +44,7 @@ export async function GET(
     await verifyAdminAccess(request);
     const { poolId } = await params;
 
-    const poolDoc = await adminDb.collection(VOCABULARY_POOL_COLLECTION).doc(poolId).get();
-    if (!poolDoc.exists) {
-      throw new VocabularyPoolStateError('Pool not found', 'VOCABULARY_POOL_NOT_FOUND', 404);
-    }
-
-    const poolData = await resolveVocabularyPool(adminDb, poolId, poolDoc.data() ?? {});
-    if (!poolData) {
-      throw new VocabularyPoolStateError('Pool not found', 'VOCABULARY_POOL_NOT_FOUND', 404);
-    }
-
-    if (isVocabularyPoolCreationPending(poolData)) {
-      return NextResponse.json({ success: false, error: 'Pool not found' }, { status: 404 });
-    }
-
-    const { _copyRequest: _privateCopyRequest, _creationPending: _pendingCreation, ...publicPoolData } = poolData;
-
-    const pool = {
-      id: poolDoc.id,
-      ...publicPoolData,
-      metadata: {
-        ...serializePoolMetadata(poolData.metadata),
-      },
-    };
-
-    const wordIds = poolData.wordDocIds || [];
-    const words: Word[] = [];
-
-    if (wordIds.length > 0) {
-      const batches = [];
-      for (let i = 0; i < wordIds.length; i += 10) {
-        const batch = wordIds.slice(i, i + 10);
-        batches.push(
-          adminDb
-            .collection(VOCABULARY_WORDS_COLLECTION)
-            .where(FieldPath.documentId(), 'in', batch)
-            .select(
-              'word',
-              'dictionary_entry',
-              'translation',
-              'part_of_speech',
-              'definitions',
-              'pronunciation',
-              'gender',
-              'declension',
-              'conjugation',
-              'is_deponent',
-              'section',
-              'createdAt',
-              'updatedAt'
-            )
-            .get()
-        );
-      }
-
-      const batchResults = await Promise.all(batches);
-      batchResults.forEach(snapshot => {
-        snapshot.docs.forEach(doc => {
-          const data = doc.data();
-          words.push({
-            id: doc.id,
-            ...data,
-            wordType: data.part_of_speech,
-            createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : data.createdAt,
-            updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : data.updatedAt,
-          } as Word);
-        });
-      });
-
-      const wordMap = new Map(words.map(word => [word.id, word]));
-      const orderedWords: Word[] = [];
-      const missingWordIds: string[] = [];
-
-      wordIds.forEach((id: string) => {
-        const word = wordMap.get(id);
-        if (word) {
-          orderedWords.push(word);
-        } else {
-          missingWordIds.push(id);
-        }
-      });
-
-      return NextResponse.json({
-        success: true,
-        data: {
-          pool: { ...pool, words: orderedWords },
-          missingWordIds: missingWordIds.length > 0 ? missingWordIds : undefined,
-          actualWordCount: orderedWords.length,
-        },
-      });
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        pool: { ...pool, words: [] },
-        actualWordCount: 0,
-      },
-    });
+    return NextResponse.json({ success: true, data: await getPool(adminDb, poolId) });
   } catch (error) {
     return routeErrorResponse(error, 'fetch vocabulary pool');
   }
@@ -169,77 +57,8 @@ export async function PUT(
   try {
     const actor = await verifyAdminAccess(request);
     const { poolId } = await params;
-    const updates = z
-      .object({
-        name: z.string().trim().min(1).max(100).optional(),
-        description: z.string().trim().min(1).max(500).optional(),
-        wordDocIds: z.array(z.string().min(1)).optional(),
-        directWordDocIds: z.array(z.string().min(1)).optional(),
-        sourcePoolIds: sourcePoolIdsSchema.optional(),
-        tags: z.array(z.string().max(100)).max(100).optional(),
-        difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
-        isActive: z.boolean().optional(),
-        metadata: z
-          .object({
-            difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
-            isActive: z.boolean().optional(),
-          })
-          .optional(),
-      })
-      .strict()
-      .parse(await request.json());
-
-    const updateData: Record<string, unknown> = {
-      'metadata.updatedAt': new Date(),
-      'metadata.updatedBy': actor.uid,
-    };
-
-    if (updates.name !== undefined) updateData.name = updates.name;
-    if (updates.name !== undefined) updateData.searchTokens = buildPoolSearchTokens(updates.name);
-    if (updates.description !== undefined) updateData.description = updates.description;
-    if (updates.wordDocIds !== undefined) {
-      updateData.wordDocIds = updates.wordDocIds;
-      updateData['metadata.wordCount'] = updates.wordDocIds.length;
-    }
-    if (updates.tags !== undefined) {
-      updateData['metadata.tags'] = updates.tags.map((tag: string) => tag.toLowerCase().trim()).filter(Boolean);
-    }
-    if (updates.difficulty !== undefined) {
-      updateData['metadata.difficulty'] = updates.difficulty;
-    }
-    if (updates.metadata?.difficulty !== undefined) {
-      updateData['metadata.difficulty'] = updates.metadata.difficulty;
-    }
-    const isActive = updates.isActive ?? updates.metadata?.isActive;
-    if (isActive !== undefined) {
-      updateData['metadata.isActive'] = isActive;
-    }
-
-    const poolRef = adminDb.collection(VOCABULARY_POOL_COLLECTION).doc(poolId);
-    await updateLinkedPoolMembership(adminDb, poolId, updateData, updates);
-
-    const updatedDoc = await poolRef.get();
-    const poolData = await resolveVocabularyPool(adminDb, poolId, updatedDoc.data()!);
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        pool: {
-          id: poolId,
-          name: poolData.name,
-          description: poolData.description,
-          wordDocIds: poolData.wordDocIds || [],
-          sourcePoolIds: poolData.sourcePoolIds,
-          directWordDocIds: poolData.directWordDocIds,
-          inheritedWordDocIds: poolData.inheritedWordDocIds,
-          sources: poolData.sources,
-          searchTokens: poolData.searchTokens || buildPoolSearchTokens(poolData.name || ''),
-          metadata: {
-            ...serializePoolMetadata(poolData.metadata),
-          },
-        },
-      },
-    });
+    const updates = updatePoolSchema.parse(await request.json());
+    return NextResponse.json({ success: true, data: await updatePool(adminDb, actor.uid, poolId, updates) });
   } catch (error) {
     return routeErrorResponse(error, 'update vocabulary pool');
   }

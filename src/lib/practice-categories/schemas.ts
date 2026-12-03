@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { PRACTICE_LESSON_TYPES } from '@/src/types/practice-category';
-
-const nonEmptyIdSchema = z.string().trim().min(1);
+import { firestoreDocumentIdSchema as nonEmptyIdSchema } from '@/src/lib/learning-units/schemas';
 
 const uniqueIds = (ids: string[]) => new Set(ids).size === ids.length;
 

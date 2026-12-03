@@ -1,6 +1,3 @@
-import { createHash } from 'node:crypto';
-import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
-import { z } from 'zod';
 import {
   USERS_COLLECTION,
   VOCABULARY_WORD_UPDATE_REQUEST_NOTES_SUBCOLLECTION,
@@ -25,10 +22,14 @@ import { RequestError } from '@/src/lib/domain-error';
 import { estimateFirestoreDocumentBytes } from '@/src/lib/tests/firestore-size';
 import { prepareVocabularyContentRevisionBump } from '@/src/lib/vocabulary-pools/content-revision.server';
 import { runVocabularyContentMutation } from '@/src/lib/vocabulary-pools/sync-lock.server';
+import { assertVocabularyDocumentSize, vocabularyDocumentId } from '@/src/lib/vocabulary/document.server';
 import { firestoreVersionFingerprint } from '@/src/lib/vocabulary/word-deletion.server';
 import { stripMacrons } from '@/src/utils/exercises/helpers';
 import { canonicalHeadwordKey, HEADWORD_KEY_FIELD } from '@/src/utils/vocabulary/headword';
 import { changedWordFields, summarizeWordChanges } from '@/src/utils/vocabulary/word-diff';
+import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
 
 /** The review list loads at most this many requests of one status. */
 export const WORD_UPDATE_REQUEST_LIST_LIMIT = 500;
@@ -142,7 +143,7 @@ function assertRequestSize(document: Plain) {
 const NullableString = z.string().nullable().default(null);
 const StoredRequestSchema = z.object({
   status: z.enum(VOCABULARY_WORD_UPDATE_REQUEST_STATUSES),
-  wordId: z.string().min(1),
+  wordId: vocabularyDocumentId,
   summary: z.object({
     word: z.string(),
     part_of_speech: PartOfSpeechSchema,
@@ -173,6 +174,7 @@ const invalidStoredRequest = () =>
   new RequestError(409, 'INVALID_VOCABULARY_UPDATE_REQUEST', 'This update request is stored in an invalid format');
 
 function serializeRequest(snapshot: DocumentSnapshot): VocabularyWordUpdateRequest {
+  if (snapshot.data()?._deletionPending) throw invalidStoredRequest();
   const parsed = StoredDetailSchema.safeParse(toJson(snapshot.data()));
   if (!parsed.success) throw invalidStoredRequest();
   const { summary, appliedFromWord, ...data } = parsed.data;
@@ -188,7 +190,7 @@ function serializeRequest(snapshot: DocumentSnapshot): VocabularyWordUpdateReque
 const ProposedWordSchema = z.record(z.string(), z.unknown());
 
 const StageInputSchema = z.object({
-  wordId: z.string().trim().min(1).max(1500),
+  wordId: vocabularyDocumentId,
   proposedWord: ProposedWordSchema,
   reason: z.string().trim().max(2000).nullish(),
   source: z.string().trim().max(200).nullish(),
@@ -202,7 +204,8 @@ const StageInputSchema = z.object({
 export async function stageWordUpdate(
   db: Firestore,
   actorUid: string,
-  input: unknown
+  input: unknown,
+  mergeWithLive = false
 ): Promise<{ id: string; created: boolean }> {
   const parsed = StageInputSchema.parse(input);
   const requestRef = parsed.idempotencyKey
@@ -250,7 +253,10 @@ export async function stageWordUpdate(
       });
     }
 
-    const { proposedWord, changes } = validateProposal(parsed.proposedWord, live.authored);
+    const { proposedWord, changes } = validateProposal(
+      mergeWithLive ? { ...live.authored, ...parsed.proposedWord } : parsed.proposedWord,
+      live.authored
+    );
     const now = new Date();
     const document: Plain = {
       status: 'pending',
@@ -284,13 +290,14 @@ export async function listWordUpdateRequests(
 ): Promise<VocabularyWordUpdateRequestList> {
   const snapshot = await updateRequests(db)
     .where('status', '==', status)
-    .select('status', 'wordId', 'summary', 'reason', 'source', 'createdAt', 'updatedAt')
+    .select('status', 'wordId', 'summary', 'reason', 'source', 'createdAt', 'updatedAt', '_deletionPending')
     .limit(WORD_UPDATE_REQUEST_LIST_LIMIT + 1)
     .get();
   let invalidCount = 0;
   const requests: VocabularyWordUpdateRequestSummary[] = snapshot.docs
     .slice(0, WORD_UPDATE_REQUEST_LIST_LIMIT)
     .flatMap(doc => {
+      if (doc.data()._deletionPending) return [];
       const parsed = StoredRequestSchema.safeParse(toJson(doc.data()));
       if (!parsed.success) {
         invalidCount += 1;
@@ -308,11 +315,12 @@ export async function getWordUpdateRequestDetail(
   db: Firestore,
   id: string
 ): Promise<VocabularyWordUpdateRequestDetail> {
-  const requestSnapshot = await updateRequests(db).doc(id).get();
+  const requestSnapshot = await updateRequests(db).doc(vocabularyDocumentId.parse(id)).get();
   if (!requestSnapshot.exists) throw requestNotFound();
   const request = serializeRequest(requestSnapshot);
   const wordSnapshot = await words(db).doc(request.wordId).get();
-  if (!wordSnapshot.exists) return { request, liveWord: null, liveFingerprint: null };
+  if (!wordSnapshot.exists || wordSnapshot.data()?._deletionPending)
+    return { request, liveWord: null, liveFingerprint: null };
   const liveAuthored = authoredWord(wordSnapshot.data() as Plain);
   // Show the same retained metadata that approval will write for legacy proposals.
   if (request.status === 'pending') {
@@ -321,8 +329,8 @@ export async function getWordUpdateRequestDetail(
   return {
     request,
     liveWord: {
-      id: wordSnapshot.id,
       ...liveAuthored,
+      id: wordSnapshot.id,
     } as VocabularyWordUpdateRequestDetail['liveWord'],
     liveFingerprint: firestoreVersionFingerprint(wordSnapshot.updateTime),
   };
@@ -331,9 +339,15 @@ export async function getWordUpdateRequestDetail(
 const SaveProposalSchema = z.object({ proposedWord: ProposedWordSchema, version: z.string().min(1) });
 
 /** Replaces the proposal of a pending request with the reviewer's edit. */
-export async function saveWordUpdateProposal(db: Firestore, actorUid: string, id: string, input: unknown) {
+export async function saveWordUpdateProposal(
+  db: Firestore,
+  actorUid: string,
+  id: string,
+  input: unknown,
+  mergeWithDraft = false
+) {
   const parsed = SaveProposalSchema.parse(input);
-  const requestRef = updateRequests(db).doc(id);
+  const requestRef = updateRequests(db).doc(vocabularyDocumentId.parse(id));
 
   await db.runTransaction(async transaction => {
     const requestSnapshot = await transaction.get(requestRef);
@@ -344,7 +358,9 @@ export async function saveWordUpdateProposal(db: Firestore, actorUid: string, id
     const live = readLiveWord(await transaction.get(words(db).doc(stored.wordId)));
 
     const { proposedWord, changes } = validateProposal(
-      preserveAiReview(parsed.proposedWord, stored.proposedWord),
+      mergeWithDraft
+        ? { ...stored.proposedWord, ...parsed.proposedWord }
+        : preserveAiReview(parsed.proposedWord, stored.proposedWord),
       live.authored
     );
     const updates = {
@@ -370,7 +386,7 @@ const ApproveSchema = z.object({ version: z.string().min(1), wordFingerprint: z.
  */
 export async function approveWordUpdate(db: Firestore, actorUid: string, id: string, input: unknown) {
   const parsed = ApproveSchema.parse(input);
-  const requestRef = updateRequests(db).doc(id);
+  const requestRef = updateRequests(db).doc(vocabularyDocumentId.parse(id));
 
   await runVocabularyContentMutation(db, async transaction => {
     const requestSnapshot = await transaction.get(requestRef);
@@ -397,17 +413,17 @@ export async function approveWordUpdate(db: Firestore, actorUid: string, id: str
       Object.entries(live.data).filter(([key]) => !known.has(key) && key !== '_deletionPending')
     );
     const now = new Date();
-    transaction.set(
-      wordRef,
-      withoutUndefined({
-        ...authored,
-        ...kept,
-        [HEADWORD_KEY_FIELD]: canonicalHeadwordKey(proposedWord.word),
-        random_index: typeof live.data.random_index === 'number' ? live.data.random_index : authored.random_index,
-        createdAt: live.data.createdAt ?? now,
-        updatedAt: now,
-      })
-    );
+    const updatedWord = withoutUndefined({
+      ...authored,
+      ...kept,
+      [HEADWORD_KEY_FIELD]: canonicalHeadwordKey(proposedWord.word),
+      random_index: typeof live.data.random_index === 'number' ? live.data.random_index : authored.random_index,
+      updatedBy: actorUid,
+      createdAt: live.data.createdAt ?? now,
+      updatedAt: now,
+    });
+    assertVocabularyDocumentSize(updatedWord);
+    transaction.set(wordRef, updatedWord);
     // Replace the old three-snapshot format as part of approval; notes live in a subcollection.
     const { appliedFromWord: _legacySnapshot, ...requestData } = requestSnapshot.data() as Plain;
     const approvedRequest = {
@@ -432,7 +448,7 @@ const DismissSchema = z.object({ reason: z.string().trim().max(2000).nullish() }
 /** Closes a pending request without touching the word. */
 export async function dismissWordUpdate(db: Firestore, actorUid: string, id: string, input: unknown) {
   const parsed = DismissSchema.parse(input ?? {});
-  const requestRef = updateRequests(db).doc(id);
+  const requestRef = updateRequests(db).doc(vocabularyDocumentId.parse(id));
 
   await db.runTransaction(async transaction => {
     const requestSnapshot = await transaction.get(requestRef);
@@ -456,7 +472,7 @@ export async function dismissWordUpdate(db: Firestore, actorUid: string, id: str
  * is its version, and a note must not make another reviewer's open proposal stale.
  */
 const notesOf = (db: Firestore, id: string) =>
-  updateRequests(db).doc(id).collection(VOCABULARY_WORD_UPDATE_REQUEST_NOTES_SUBCOLLECTION);
+  updateRequests(db).doc(vocabularyDocumentId.parse(id)).collection(VOCABULARY_WORD_UPDATE_REQUEST_NOTES_SUBCOLLECTION);
 
 const StoredNoteSchema = z.object({
   text: z.string(),
@@ -495,7 +511,8 @@ export async function listWordUpdateNotes(
   actorUid: string,
   id: string
 ): Promise<VocabularyWordUpdateNoteList> {
-  if (!(await updateRequests(db).doc(id).get()).exists) throw requestNotFound();
+  const parent = await updateRequests(db).doc(vocabularyDocumentId.parse(id)).get();
+  if (!parent.exists || parent.data()?._deletionPending) throw requestNotFound();
   const snapshot = await notesOf(db, id)
     .orderBy('createdAt', 'desc')
     .limit(WORD_UPDATE_NOTE_LIST_LIMIT + 1)
@@ -514,15 +531,16 @@ export async function addWordUpdateNote(
   input: unknown
 ): Promise<VocabularyWordUpdateNote> {
   const parsed = NoteInputSchema.parse(input);
-  const requestRef = updateRequests(db).doc(id);
+  const requestRef = updateRequests(db).doc(vocabularyDocumentId.parse(id));
   const noteRef = notesOf(db, id).doc();
 
   await db.runTransaction(async transaction => {
     const [requestSnapshot, profileSnapshot] = await Promise.all([
       transaction.get(requestRef),
-      transaction.get(db.collection(USERS_COLLECTION).doc(actorUid)),
+      transaction.get(db.collection(USERS_COLLECTION).doc(vocabularyDocumentId.parse(actorUid))),
     ]);
     if (!requestSnapshot.exists) throw requestNotFound();
+    if (requestSnapshot.data()?._deletionPending) throw invalidStoredRequest();
     transaction.create(noteRef, {
       text: parsed.text,
       createdBy: actorUid,

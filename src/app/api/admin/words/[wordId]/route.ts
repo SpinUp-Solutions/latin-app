@@ -1,6 +1,7 @@
 import { VOCABULARY_POOL_COLLECTION, VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
-import { NextRequest, NextResponse } from 'next/server';
-import { adminDb } from '@/src/services/firebase-admin';
+import { DomainError } from '@/src/lib/domain-error';
+import { firestoreDocumentIdSchema } from '@/src/lib/learning-units/schemas';
+import { routeErrorResponse } from '@/src/lib/route-error-response';
 import { verifyAdminAccess } from '@/src/lib/verifyAdminAccess';
 import {
   prepareVocabularyContentRevisionBump,
@@ -8,14 +9,6 @@ import {
   VOCABULARY_CONTENT_STATE_ID,
   vocabularyContentRevision,
 } from '@/src/lib/vocabulary-pools/content-revision.server';
-import {
-  createWordDeletionChallenge,
-  firestoreVersionFingerprint,
-  isWordDeletionChallengeValid,
-  VOCABULARY_WORD_DELETION_CHALLENGE_COLLECTION,
-  wordDeletionTokenHash,
-  wordDeletionChallengeDocumentId,
-} from '@/src/lib/vocabulary/word-deletion.server';
 import { runVocabularyContentMutation } from '@/src/lib/vocabulary-pools/sync-lock.server';
 import {
   cleanupVocabularyWordPoolReferences,
@@ -23,11 +16,17 @@ import {
   WORD_DELETION_POOL_WARNING_SAMPLE_SIZE,
   wordNotFound,
 } from '@/src/lib/vocabulary/word-deletion-cleanup.server';
-import { routeErrorResponse } from '@/src/lib/route-error-response';
-import { DomainError, RequestError } from '@/src/lib/domain-error';
-import { firestoreDocumentIdSchema } from '@/src/lib/learning-units/schemas';
-import { HeadwordMatchSchema, VocabularyWordSchema } from '@/shared/types/vocabulary/schemas';
-import { serializeVocabularyWord } from '@/src/lib/vocabulary/word-serialization.server';
+import {
+  createWordDeletionChallenge,
+  firestoreVersionFingerprint,
+  isWordDeletionChallengeValid,
+  VOCABULARY_WORD_DELETION_CHALLENGE_COLLECTION,
+  wordDeletionChallengeDocumentId,
+  wordDeletionTokenHash,
+} from '@/src/lib/vocabulary/word-deletion.server';
+import { getVocabularyWord } from '@/src/lib/vocabulary/words.server';
+import { adminDb } from '@/src/services/firebase-admin';
+import { NextRequest, NextResponse } from 'next/server';
 
 class WordDeletionConfirmationError extends DomainError {
   readonly status = 409;
@@ -49,20 +48,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     await verifyAdminAccess(request);
     const id = firestoreDocumentIdSchema.parse((await params).wordId);
-    const snapshot = await adminDb.collection(VOCABULARY_WORDS_COLLECTION).doc(id).get();
-    const data = snapshot.data();
-    if (!data || data._deletionPending) throw wordNotFound();
-    const word = serializeVocabularyWord(data);
-    // Just like a selection from the list, a linked legacy word may still need fields filled in.
-    // Validate the fields that are present; don't invent defaults or strip legacy table cells.
-    const schema = VocabularyWordSchema.options.find(
-      option => option.shape.part_of_speech.value === word.part_of_speech
-    );
-    const values = { ...word, id: snapshot.id, definitions: Array.isArray(word.definitions) ? word.definitions : [] };
-    if (!HeadwordMatchSchema.safeParse(values).success || !schema?.partial().safeParse(values).success) {
-      throw new RequestError(409, 'INVALID_STORED_WORD', 'The saved vocabulary word is invalid');
-    }
-    return NextResponse.json({ success: true, data: { word: values } });
+    return NextResponse.json({ success: true, data: { word: await getVocabularyWord(adminDb, id) } });
   } catch (error) {
     return routeErrorResponse(error, 'fetch vocabulary word');
   }

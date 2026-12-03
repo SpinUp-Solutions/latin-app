@@ -32,3 +32,11 @@ export const STUDENT_FEEDBACK_ACTIVITY_SUBCOLLECTION = 'activity';
 
 export const VOCABULARY_AI_GUIDANCE_COLLECTION = 'vocabularyAIGuidance';
 export const VOCABULARY_AI_GUIDANCE_DOCUMENT = 'global';
+
+export const OAUTH_CLIENTS_COLLECTION = 'oauthClients';
+export const OAUTH_AUTH_CODES_COLLECTION = 'oauthAuthCodes';
+export const OAUTH_GRANTS_COLLECTION = 'oauthGrants';
+export const OAUTH_TOKENS_COLLECTION = 'oauthTokens';
+export const OAUTH_THROTTLES_COLLECTION = 'oauthThrottles';
+export const MCP_SETTINGS_COLLECTION = 'mcpSettings';
+export const MCP_AUDIT_LOG_COLLECTION = 'mcpAuditLog';
