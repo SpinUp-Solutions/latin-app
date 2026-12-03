@@ -11,8 +11,7 @@ import { validateGeneratedTranslationExercise } from '@/src/utils/exercises/gene
 import {
   scoreSingleFieldFormIdentificationAnswer,
   validateGeneratedFormIdentificationExercise,
-  validateMultiAnswerStep,
-  validatePartialMultiAnswerPaths,
+  scoreMultiAnswerSteps,
 } from '@/src/utils/exercises/generatedFormIdentificationExercise';
 import { validateMultipleChoiceExercise } from '@/src/utils/exercises/multipleChoiceExercise';
 import { getSelectableMatchingAnswers, validateMatchingExercise } from '@/src/utils/exercises/matchingExercise';
@@ -239,30 +238,8 @@ export function scoreGeneratedFormIdentificationItems(
 
     for (const items of groups.values()) {
       const ordered = [...items].sort((a, b) => a.stepIndex - b.stepIndex);
-      const slots: string[][] = [];
-      for (const item of ordered) {
-        let earnedFraction = 0;
-        const step = validateMultiAnswerStep(answers[item.id] ?? '', item);
-        if (step.isCorrect) {
-          slots[item.stepIndex] = step.answerSlots;
-          const completedItems = ordered.slice(0, item.stepIndex + 1);
-          if (completedItems.every(entry => slots[entry.stepIndex])) {
-            const completedSlots = completedItems.map(entry => slots[entry.stepIndex]!);
-            const completedSteps = completedItems.map(entry => entry.step);
-            if (
-              validatePartialMultiAnswerPaths(
-                completedSlots,
-                completedSteps,
-                item.primaryFormPaths,
-                item.readingAlternatives
-              ).isCorrect
-            ) {
-              earnedFraction = 1;
-            }
-          }
-        }
-        scores.push([item.id, shareOfWord(earnedFraction, ordered.length)]);
-      }
+      const fractions = scoreMultiAnswerSteps(ordered, answers);
+      ordered.forEach((item, index) => scores.push([item.id, shareOfWord(fractions[index], ordered.length)]));
     }
     return scores;
   }

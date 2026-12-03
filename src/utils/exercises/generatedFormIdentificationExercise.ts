@@ -36,7 +36,8 @@ export interface SingleFieldPartialCredit {
  * Highest total from pairing each row with a different column (the Hungarian algorithm). The
  * student's answer sets the matrix size, so trying every pairing could stall grading.
  */
-const bestPairingTotal = (scores: number[][]): number => {
+const bestPairing = (scores: number[][]): [number, number][] => {
+  if (!scores[0]?.length) return [];
   const tall = scores.length > (scores[0]?.length ?? 0);
   const matrix = tall ? scores[0].map((_, column) => scores.map(row => row[column])) : scores;
   const columnCount = matrix[0]?.length ?? 0;
@@ -85,10 +86,12 @@ const bestPairingTotal = (scores: number[][]): number => {
     } while (column !== 0);
   }
 
-  return rowOfColumn.reduce(
-    (total, row, column) => (column > 0 && row > 0 ? total + matrix[row - 1][column - 1] : total),
-    0
-  );
+  const pairs: [number, number][] = [];
+  for (let column = 1; column <= columnCount; column++) {
+    const row = rowOfColumn[column];
+    if (row > 0) pairs.push(tall ? [column - 1, row - 1] : [row - 1, column - 1]);
+  }
+  return pairs;
 };
 
 /** Each displayed field has equal weight. In the expanded spelling, all repetitions
@@ -98,7 +101,7 @@ function prepareSingleFieldReading(
   path: SingleFieldFormIdentificationItem['primaryFormPaths'][number]
 ) {
   const values = steps.map(step =>
-    path[step] ? getAcceptedAnswersForStep(step, path[step]).map(normalizeAnswer) : []
+    path[step] ? getAcceptedAnswersForStep(step, path[step], path).map(normalizeAnswer) : []
   );
   const fields = compactReadingSteps(steps, path).map(step =>
     path[step] === 'indeclinable'
@@ -178,13 +181,55 @@ export const scoreSingleFieldFormIdentificationAnswer = (
   }
   if (userPaths.size === 0) return { earnedUnits: 0, availableUnits };
 
-  const matchedParts = bestPairingTotal([...userPaths.values()]);
+  const scores = [...userPaths.values()];
+  const matchedParts = bestPairing(scores).reduce((total, [row, column]) => total + scores[row][column], 0);
 
   return {
     earnedUnits: (matchedParts * expectedPaths.length) / Math.max(expectedPaths.length, guessCount),
     availableUnits,
   };
 };
+
+/** Grade the columns of a Require All response against distinct required readings.
+ * Each column uses one complete path, including when an alternative earns the most credit. */
+export function scoreMultiAnswerSteps(items: MultiAnswerFormIdentificationItem[], answers: Record<string, string>) {
+  const fractions = items.map(() => 0);
+  const first = items[0];
+  if (!first?.primaryFormPaths.length) return fractions;
+
+  const slots = first.primaryFormPaths.map((primary, index) =>
+    [primary, ...(first.readingAlternatives?.[index] ?? [])].map(path =>
+      items.map(({ step }) => {
+        const value = path[step];
+        return value ? getAcceptedAnswersForStep(step, value, path).map(normalizeAnswer) : [];
+      })
+    )
+  );
+  const responses = items.map(item => {
+    const parts = (answers[item.id] ?? '').split(';').map(normalizeAnswer);
+    return parts.length === item.expectedAnswerCount ? parts : [];
+  });
+  // Break equal-credit ties in favor of earlier steps. One extra matched field
+  // must outweigh every possible tiebreak across the entire assignment.
+  const fieldWeight = 1 + slots.length * items.length * items.length;
+  const comparisons = slots.map((_, submitted) =>
+    slots.map(readings => {
+      let best = { weight: 0, matches: [] as number[] };
+      for (const reading of readings) {
+        const matches = reading.flatMap((aliases, step) =>
+          responses[step][submitted] && aliases.includes(responses[step][submitted]) ? [step] : []
+        );
+        const weight = matches.reduce((sum, step) => sum + fieldWeight + items.length - step, 0);
+        if (weight > best.weight) best = { weight, matches };
+      }
+      return best;
+    })
+  );
+  for (const [submitted, expected] of bestPairing(comparisons.map(row => row.map(pair => pair.weight)))) {
+    for (const step of comparisons[submitted][expected].matches) fractions[step]++;
+  }
+  return fractions.map(count => count / slots.length);
+}
 
 export const validateMultiAnswerStep = (userAnswer: string, currentItem: MultiAnswerFormIdentificationItem) => {
   const validatedItem = MultiAnswerFormIdentificationItemSchema.parse(currentItem);
@@ -198,7 +243,7 @@ export const validateMultiAnswerStep = (userAnswer: string, currentItem: MultiAn
   const normalizedUserParts = userParts.map(normalizeAnswer);
   const acceptedByPath = primaryPaths.map((path, index) =>
     [path, ...(validatedItem.readingAlternatives?.[index] ?? [])].flatMap(reading =>
-      getAcceptedAnswersForStep(step, reading[step] ?? '').map(normalizeAnswer)
+      getAcceptedAnswersForStep(step, reading[step] ?? '', reading).map(normalizeAnswer)
     )
   );
   const userAssignedToPath = Array<number>(acceptedByPath.length).fill(-1);
@@ -252,7 +297,7 @@ export const validatePartialMultiAnswerPaths = (
           const userValue = normalizeAnswer(partialPath[step] || '');
           const primaryValue = primaryPath[step];
           if (!primaryValue) return false;
-          return getAcceptedAnswersForStep(step, primaryValue).map(normalizeAnswer).includes(userValue);
+          return getAcceptedAnswersForStep(step, primaryValue, primaryPath).map(normalizeAnswer).includes(userValue);
         })
       );
 

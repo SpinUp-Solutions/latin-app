@@ -125,6 +125,46 @@ const feedbackOrExplanation =
   /explanation|ai feedback|because amo is a verb of loving|very close, but check|line two needs the conjunction|the second word/i;
 
 describe('test result PDF model', () => {
+  it.each(['indeclinable', 'indeclinable or nominative, singular or accusative, singular'])(
+    'prints the frozen key %j as an example beside the credited reading',
+    correctAnswerDisplay => {
+      const morphology: TestResultReviewItem = {
+        id: 'form',
+        type: 'generated-form-identification',
+        title: 'Morphology',
+        maxPoints: 2,
+        question: { mode: 'single-field' },
+        result: { awardedPoints: 2, maxPoints: 2 },
+        studentAnswer: { type: 'generated-form-identification', answers: { noun: 'acc, sg' } },
+        answerKey: {
+          items: [
+            {
+              id: 'noun',
+              word: 'qainvarform',
+              selected_form: 'qainvarform',
+              steps: ['case', 'number'],
+              correctAnswerDisplay,
+            },
+          ],
+        },
+        itemResults: {
+          answers: [{ id: 'noun', value: 'acc, sg', correct: true, points: { awardedPoints: 2, maxPoints: 2 } }],
+        },
+      };
+      const exercise = buildTestResultPdfModel({
+        result: buildResult([morphology]),
+        identity,
+        source: { kindLabel: 'Test', title: 'Quiz' },
+      }).exercises[0];
+      expect(exercise.groups).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ heading: 'Accepted examples', lines: [correctAnswerDisplay] }),
+          expect.objectContaining({ heading: 'Student answer', lines: ['acc, sg'] }),
+        ])
+      );
+    }
+  );
+
   it('includes fill scores, expected answers, then student answers without explanations', () => {
     const model = buildTestResultPdfModel({
       result: buildResult([fillItem()]),

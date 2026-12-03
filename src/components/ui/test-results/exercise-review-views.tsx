@@ -587,8 +587,11 @@ const GeneratedFormIdentificationExerciseReview = ({
     <div className="space-y-4">
       {item.answerKey.items.map((keyItem, index) => {
         const result = item.itemResults.answers[index];
+        const submitted = item.studentAnswer?.type === item.type ? item.studentAnswer.answers[keyItem.id] : undefined;
+        const value = result?.value ?? submitted ?? '';
         const stepLabel = 'step' in keyItem ? keyItem.step : keyItem.steps.join(' · ');
         const accepted = 'acceptedAnswers' in keyItem ? keyItem.acceptedAnswers : null;
+        const invariantKey = 'correctAnswerDisplay' in keyItem && keyItem.correctAnswerDisplay.includes('indeclinable');
         return (
           <ReviewBlock key={keyItem.id} label={`${keyItem.word} — ${stepLabel}`}>
             <div className="space-y-2">
@@ -597,14 +600,20 @@ const GeneratedFormIdentificationExerciseReview = ({
               ) : null}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                 <span className="text-slate-500">Your answer:</span>
-                <span className={cn('font-medium', !result.value.trim() && 'italic text-slate-400')}>
-                  {result.value.trim() || 'No answer'}
+                <span className={cn('font-medium', !value.trim() && 'italic text-slate-400')}>
+                  {value.trim() || 'No answer'}
                 </span>
-                <CorrectBadge correct={result.correct} points={result.points} />
-                <PartPoints points={result.points} />
+                {result && (
+                  <>
+                    <CorrectBadge correct={result.correct} points={result.points} />
+                    <PartPoints points={result.points} />
+                  </>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                <span className="text-slate-500">{accepted ? 'Accepted answers:' : 'Correct answer:'}</span>
+                <span className="text-slate-500">
+                  {accepted ? 'Accepted answers:' : invariantKey ? 'Accepted examples:' : 'Correct answer:'}
+                </span>
                 <span className="font-semibold text-emerald-800">
                   {accepted
                     ? accepted.join(' or ')

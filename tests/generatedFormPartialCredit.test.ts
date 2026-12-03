@@ -1,8 +1,12 @@
 import {
   scoreSingleFieldFormIdentificationAnswer,
+  scoreMultiAnswerSteps,
   validateSingleFieldFormIdentificationExercise,
 } from '@/src/utils/exercises/generatedFormIdentificationExercise';
-import type { SingleFieldFormIdentificationItem } from '@/src/types/exercises/schemas/form-identification';
+import type {
+  MultiAnswerFormIdentificationItem,
+  SingleFieldFormIdentificationItem,
+} from '@/src/types/exercises/schemas/form-identification';
 
 const item: SingleFieldFormIdentificationItem = {
   id: 'word-one',
@@ -17,6 +21,37 @@ const item: SingleFieldFormIdentificationItem = {
   primaryFormPaths: [{ person: 'first', number: 'plural', tense: 'present' }],
   optionalFormPaths: [],
 };
+
+describe('Require All partial credit', () => {
+  const steps: MultiAnswerFormIdentificationItem['steps'] = ['case', 'number'];
+  const required = [
+    { case: 'nominative', number: 'singular' },
+    { case: 'accusative', number: 'plural' },
+  ];
+  const items = steps.map((step, stepIndex) => ({
+    ...item,
+    id: step,
+    step,
+    stepIndex,
+    steps,
+    totalSteps: steps.length,
+    expectedAnswerCount: 2,
+    primaryFormPaths: required,
+    readingAlternatives: { 0: [{ case: 'vocative', number: 'plural' }] },
+  }));
+
+  it.each([
+    ['acc; nom', 'pl; sg', [1, 1]], // reordered complete readings
+    ['voc; acc', 'pl; pl', [1, 1]], // an alternative fills one required slot
+    ['nom; acc', 'pl; sg', [1, 0]], // crossed case and number
+    ['nom; nom', 'sg; sg', [0.5, 0.5]], // a repeated reading cannot earn both slots
+    ['nom; voc', 'sg; pl', [0.5, 1]], // primary and alternative compete for the same slot
+    ['nom', 'sg', [0, 0]], // both steps omit a required answer
+    ['nom; acc; voc', 'sg; pl', [0, 1]], // an extra guess invalidates only its own step
+  ] as const)('pairs %s / %s by complete readings', (cases, numbers, expected) => {
+    expect(scoreMultiAnswerSteps(items, { case: cases, number: numbers })).toEqual(expected);
+  });
+});
 
 describe('single-field generated form partial credit', () => {
   it('awards one unit for every correct field', () => {

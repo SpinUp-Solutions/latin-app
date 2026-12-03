@@ -433,6 +433,8 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
       expect(grade(['indecl.', 'indecl'])).toBe(1);
       if (mode === 'single-field') expect(grade(['indecl.'])).toBe(1);
       expect(grade(['acc', 'pl'])).toBe(0.5);
+      expect(grade(['dative', 'sg'])).toBe(0.5);
+      expect(grade(['dative', 'pl'])).toBe(0);
       const withOptionalPlural = { ...word, optional_form_paths: [{ case: 'nominative', number: 'plural' }] };
       expect(grade(['nom', 'pl'], withOptionalPlural)).toBe(mode === 'step-by-step' ? 1 : 0.5);
       if (mode === 'single-field') {

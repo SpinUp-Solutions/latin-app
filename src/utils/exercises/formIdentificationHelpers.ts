@@ -181,15 +181,19 @@ export function filterPathsByPreviousAnswers<T extends Record<string, string | u
     previousEntries.every(([step, userAnswer]) => {
       const pathValue = path[step];
       if (!pathValue) return false;
-      return getAcceptedAnswersForStep(step as FormIdentificationStep, pathValue)
+      return getAcceptedAnswersForStep(step as FormIdentificationStep, pathValue, path)
         .map(normalizeAnswer)
         .includes(normalizeAnswer(userAnswer));
     })
   );
 }
 
-export function getAcceptedAnswersForMultipleValues(step: FormIdentificationStep, correctValues: string[]): string[] {
-  return [...new Set(correctValues.flatMap(value => getAcceptedAnswersForStep(step, value)))];
+export function getAcceptedAnswersForMultipleValues(
+  step: FormIdentificationStep,
+  correctValues: string[],
+  path?: Record<string, string | undefined>
+): string[] {
+  return [...new Set(correctValues.flatMap(value => getAcceptedAnswersForStep(step, value, path)))];
 }
 
 export function formatPrimaryAnswersDisplay(
@@ -445,8 +449,17 @@ const variantsFor = (step: FormIdentificationStep, value: string): string[] | un
   return ANSWER_VARIANTS[step]?.[step === 'gender' ? normalizeGenderKey(normalized) : normalized];
 };
 
-export const getAcceptedAnswersForStep = (step: FormIdentificationStep, correctAnswer: string): string[] =>
-  variantsFor(step, correctAnswer) ?? [correctAnswer];
+export function getAcceptedAnswersForStep(
+  step: FormIdentificationStep,
+  correctAnswer: string,
+  path?: Record<string, string | undefined>
+): string[] {
+  const aliases = variantsFor(step, correctAnswer) ?? [correctAnswer];
+  // Noun cells have case and number. Adjective cells also have degree, even for the shared class "3".
+  if (step !== 'declension' || !path?.case || !path.number || 'degree' in path) return aliases;
+  const names = NUMBER_NAMES[correctAnswer.replace(/-istem$/, '')];
+  return Array.isArray(names) ? [...names.map(name => `${name} decl.`), ...aliases] : aliases;
+}
 
 export const getDisplayForm = (step: FormIdentificationStep, value: string): string => {
   const variants = variantsFor(step, value);

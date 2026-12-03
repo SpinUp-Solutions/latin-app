@@ -573,7 +573,7 @@ describe('test grading foundation', () => {
     );
   });
 
-  it('does not throw when a multi-answer morphology response skips an intermediate step', () => {
+  it('credits a correct later morphology field after an incorrect intermediate step', () => {
     const exercise = {
       id: 'multi-morphology',
       type: 'generated-form-identification',
@@ -617,7 +617,7 @@ describe('test grading foundation', () => {
         },
         items
       )
-    ).toEqual({ awardedPoints: 1, maxPoints: 3 });
+    ).toEqual({ awardedPoints: 2, maxPoints: 3 });
   });
 
   it('assigns unique answer identities when the word loader returns duplicate documents', async () => {
