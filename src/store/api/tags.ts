@@ -33,6 +33,7 @@ export const APP_API_TAG_TYPES = [
   'VocabularyWordUpdateRequestList',
   'VocabularyWordUpdateNotes',
   'VocabularyAIGuidance',
+  'AIConnections',
 ] as const;
 
 /** Exact-headword preflights (not paginated word lists). */
