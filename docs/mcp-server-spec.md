@@ -1,6 +1,20 @@
-# Teacher MCP Server — Specification (draft)
+# Teacher MCP server
 
-Status: draft, 2026-12-03. Open questions are listed at the end.
+## Connecting a teacher
+
+1. An app administrator enables **AI access enabled** under **Admin → AI connections** after the environment setup below and copies the **Connector URL**.
+2. In Claude on the web or Desktop, add a custom connector with the app’s HTTPS address followed by `/api/mcp`. Select **Sign in now** and **Register automatically**. In ChatGPT on the web, a workspace administrator can add the same URL under **Plugins → Add custom MCP server**, select OAuth and use dynamic registration. OpenAI lists full write support for Business and Enterprise/Edu. Check the workspace’s app permissions. [Claude setup](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) · [ChatGPT setup and plan availability](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+3. Sign in with the teacher’s existing Latin App admin account. Check the client name, callback host and account email, then select **Allow access**.
+4. Try “Find the word *bellum* and list its pools” or “Create an unpublished lesson about friendship.” Review the proposed changes in the chat. Edits to material already used by students take effect in the app. Student feedback and request notes can contain instructions written by other people. The teacher decides which edits to approve.
+5. Use **Admin → AI connections → Disconnect** to end a grant. The switch pauses access for everyone and keeps the existing connections available for re-enabling.
+
+## Environment setup
+
+Configure `MCP_ORIGIN` on the server to the exact public HTTPS origin of that environment (for example `https://latin.example.edu`). The connector URL is that origin plus `/api/mcp`. Each environment uses its own Firebase project. `MCP_DISABLED=true` overrides the database switch. A missing settings document leaves access disabled.
+
+For first rollout, leave `MCP_ORIGIN` unset or keep the environment override on. Deploy the Firestore rules, indexes and TTL configuration first. The previous catch-all rule allows clients to create data under new collection names. Verify direct client access is denied and inspect all seven new collections for unexpected pre-existing records before enabling OAuth. Ensure the composite indexes for the admin audit list and write counts have finished building. Then deploy the app with its canonical origin, clear the override and enable access in the admin UI. Exercise sign-in, a draft edit and disconnect in the staging connector accounts before enabling production.
+
+The Firestore and browser emulator suites exercise the protocol locally. Testing setup in the hosted Claude and ChatGPT accounts requires an admin login and a reachable staging deployment.
 
 ## 1. Goal
 
@@ -12,7 +26,7 @@ in plain language from Claude or ChatGPT. Examples: "add *amicitia* to the datab
 
 | Area | Decision |
 |---|---|
-| Clients | Paid Claude plan (claude.ai / Claude Desktop custom connector) or paid ChatGPT plan (custom MCP connector). |
+| Clients | Claude web/Desktop custom connectors, or a ChatGPT workspace with custom MCP write access. |
 | Transport / hosting | Remote MCP endpoint inside the Next.js app at `/api/mcp`, streamable HTTP, deployed with the app (Vercel). |
 | Environment | Production. |
 | Auth | Self-hosted OAuth 2.1 authorization server in the Next.js app, backed by the existing Firebase login (see §3). |
@@ -20,7 +34,7 @@ in plain language from Claude or ChatGPT. Examples: "add *amicitia* to the datab
 | Write policy | Create and edit only. Whole-record deletes and archives are never exposed. Edits may remove items inside a record (a word from a pool, an exercise from a lesson, a lesson from a category, a tag, a learning-path entry). |
 | Go-live | No publish/unpublish, test-version activate/deactivate, or mock assignment. The teacher does these in the admin UI. |
 | Edits to live content | Allowed (published lessons, active test versions, words in live pools). The audit log is the safety net. |
-| Confirmation | No extra confirmation step from the server. The client's own tool-approval prompts apply (ChatGPT confirms writes by default). |
+| Confirmation | No extra confirmation step from the server. The client applies its approval policy, which varies by workspace and action. |
 | Student data | Not exposed in v1: no `users`, progress, or results. |
 | Ad-hoc questions | Allowlisted read-only `query` tool (§6). |
 | Audit | Every write records an entry in `mcpAuditLog` (§7). Reverts are done manually from the log; no revert tool in v1. |
@@ -30,10 +44,7 @@ in plain language from Claude or ChatGPT. Examples: "add *amicitia* to the datab
 
 ## 3. Authentication: self-hosted OAuth 2.1 authorization server
 
-Claude and ChatGPT connectors support only **OAuth** or **no auth**. There are no
-static API keys or custom headers. Firebase Auth is not an OAuth authorization server.
-We therefore run **our own minimal OAuth 2.1 authorization server inside the Next.js
-app**. Firebase stays the only identity store, and no vendor is involved
+The connector uses a self-hosted OAuth authorization server inside the Next.js app. The existing Firebase login authenticates the teacher at consent. Firebase stays the only identity store, and no vendor is involved
 (WorkOS and Cloudflare were considered and rejected by the owner).
 
 ### 3.1 Endpoints
@@ -80,12 +91,12 @@ needs SSRF protection) is a follow-up.
   - `oauthGrants`: `{ grantId, clientId, uid, createdAt, lastUsedAt, revokedAt, revokedBy }` (`lastUsedAt` is updated at most once a minute)
   - `oauthTokens`: `{ tokenHash, type: 'access'|'refresh', grantId, uid, clientId, expiresAt, rotatedAt?, revokedAt? }`
   - `mcpSettings`: a single `global` document for the kill switch (§3.6)
-- Firestore TTL policies on `expiresAt` clean up expired codes and tokens. Registered clients that never complete a grant are purged after 7 days.
+- Firestore TTL policies on `expiresAt` clean up unused expired codes, unspent expired tokens, throttle buckets and clients that never complete a grant (seven days). Consumed code and rotated refresh hash records retain the grant binding for replay detection.
 - Code exchange and refresh rotation run in Firestore transactions (reads before writes).
 
 ### 3.4 Hardening
 
-- **Redirect URI allowlist** on DCR. Only `https://claude.ai/api/mcp/auth_callback`, the Claude.com equivalent if one exists, ChatGPT's connector callback (exact value to verify during the build) and, in non-production environments, `http://localhost:*`. Anything else is rejected at registration. This stops the open DCR endpoint from being used to phish admin grants.
+- **Redirect URI allowlist** on DCR. Production allows exactly `https://claude.ai/api/mcp/auth_callback` and `https://chatgpt.com/connector_platform_oauth_redirect`. The latter requires RFC 9207 issuer identification. The consent response includes `iss` on approval and denial. Development also accepts explicitly registered localhost HTTP callbacks. [OpenAI OAuth requirements](https://developers.openai.com/plugins/build/auth) Anything else is rejected at registration. This stops the open DCR endpoint from being used to phish admin grants.
 - The consent screen always shows the client name **and the redirect host**. It has frame-busting (`frame-ancestors 'none'`) to prevent clickjacking.
 - The `state` and `resource` (RFC 8707) parameters are required. Tokens are only accepted at the MCP resource they were issued for.
 - Constant-time hash comparison. No tokens in logs. `Cache-Control: no-store` on token responses.
@@ -95,7 +106,7 @@ needs SSRF protection) is a follow-up.
 
 - Hand-rolled with Node `crypto` + Zod in `src/lib/oauth/*.server.ts`. Route handlers stay thin, in line with the repo conventions.
 - Unit tests for every validation branch (PKCE, redirect mismatch, code replay, refresh reuse, expired, revoked, non-admin). An e2e test runs the full DCR → authorize → token → MCP call flow against the emulator.
-- Before building, re-check the current MCP authorization spec and the Claude/ChatGPT connector docs (redirect URIs, required metadata fields).
+- The server pins its issuer and audience to the configured origin. Clients discover the resource from the Bearer challenge and use the fixed `content:manage` scope. [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization)
 
 Actor identity for `createdBy`/`updatedBy` and the audit log = the token's `uid`.
 
@@ -114,7 +125,7 @@ Every admin can see and revoke every grant, so the owner can cut off the teacher
 
 | Action | Effect |
 |---|---|
-| **Disconnect** (per row) | Sets `oauthGrants.revokedAt` and revokes all its access and refresh tokens in one transaction. The next MCP call fails with `401`. To reconnect, the user signs in again through the connector. |
+| **Disconnect** (per row) | Sets `oauthGrants.revokedAt` in the same transaction as the audit entry. All access and refresh tokens check that grant. The next MCP call fails with `401`. To reconnect, the user signs in again through the connector. |
 | **Disconnect all** | Revokes every active grant (batched ≤ 200 writes per transaction). |
 | **Kill switch: "AI access enabled" toggle** | A settings document `mcpSettings/global { enabled, updatedBy, updatedAt }`. When off, `/api/mcp` and `/api/oauth/token` return `503`/`401` for everyone and `/mcp/authorize` shows "AI access is currently disabled". Existing grants are kept, so switching it back on restores access without re-connecting. |
 | **Env override** | `MCP_DISABLED=true` disables everything the same way, even if Firestore or the admin UI is unavailable (needs a redeploy or env change). |
@@ -125,7 +136,7 @@ Admin API (all call `verifyAdminAccess`; the actor comes from the token):
 - `POST /api/admin/ai-connections/revoke-all`
 - `GET` / `PUT /api/admin/ai-connections/settings`: kill switch
 
-Every disconnect and kill-switch change is written to `mcpAuditLog` (`tool: 'admin.revoke' | 'admin.revokeAll' | 'admin.killSwitch'`).
+The audit log records admin disconnects and switch changes. Client revocations and replay-triggered revocations record `oauth.revoke` with the reason.
 
 The teacher can also disconnect from Claude or ChatGPT's own connector settings. That
 only removes the connector on their side, and the token stays valid until expiry. The
@@ -139,7 +150,7 @@ Tests:
 
 ## 4. Architecture
 
-- `src/app/api/mcp/[transport]/route.ts`: MCP handler (e.g. `mcp-handler` + `withMcpAuth`), Node runtime.
+- `src/app/api/mcp/route.ts` serves the official MCP TypeScript SDK’s stateless Streamable HTTP handler on the Node runtime.
 - `src/lib/mcp/`: tool definitions. Each tool:
   - validates input with the domain's existing Zod schema,
   - calls the **existing `src/lib` service** used by the matching admin route, never raw Firestore, so sync locks, reads-before-writes transactions, reconciliation, `_deletionPending` checks and batch limits all still apply,
@@ -204,7 +215,7 @@ Source route in parentheses. "Excluded" means not exposed.
 ### Student feedback
 - `list_feedback`, `get_feedback`, `count_feedback` (GETs)
 - `add_feedback_note`, `set_feedback_state`
-- Excluded: attachments (binary/signed URLs)
+- Allowed feedback state changes are resolve and reopen. Attachments and archive actions stay in the admin UI.
 
 ### Generic
 - `query`: see §6
@@ -213,7 +224,7 @@ Source route in parentheses. "Excluded" means not exposed.
 
 - Input: `collection` (an enum of allowlisted collections, never free text), simple `where` filters, `orderBy`, `limit`, and a field selection.
 - Collection names come from `shared/constants/firestore.ts`.
-- Allowlisted collections (proposed): `vocabulary_words_v5`, `vocabulary_pools`, `lessons`, `learningPaths`, `practiceCategories`, `practiceCategoryMemberships`, `testVersions`, `testVersionDrafts`, `mockTests`, `mockTestOrdering`, `vocabulary_word_requests`, `vocabulary_word_update_requests`, `studentFeedback`.
+- Allowlisted collections: `vocabulary_words_v5`, `vocabulary_pools`, `lessons`, `learningPaths`, `practiceCategories`, `practiceCategoryMemberships`, `testVersions`, `testVersionDrafts`, `mockTests`, `mockTestOrdering`, `vocabulary_word_requests`, `vocabulary_word_update_requests`, `studentFeedback`.
 - Never allowlisted: `users`, `userProgress`, test attempts/summaries/sessions/reviews, `studentMockResults`, migration/audit collections, AI evaluation caches and throttles, `deleted_*`, `mcpAuditLog`.
 - Per-collection field allowlist. Hard cap of 100 docs per call. Paginate with a cursor.
 - Respect Firestore operand limits (chunked `in`).
@@ -224,14 +235,14 @@ One document per write tool call:
 
 ```
 { id, at, actorUid, client: 'claude' | 'chatgpt' | 'unknown', tool, input,
-  outcome: 'ok' | 'error', errorCode?, targets: [{ collection, docId,
+  grantId, outcome: 'pending' | 'ok' | 'error', errorCode?, targets: [{ collection, docId,
   before: <snapshot|null>, after: <snapshot|null> }] }
 ```
 
-- Write it after the service call succeeds, using the before/after snapshots the service returns or re-reads. For multi-transaction operations, record each completed step.
-- Keep each entry under the repository's document-size safety margin. Store very large snapshots by reference or truncate them with a flag.
+- The server creates the pending call record before invoking a write. Each transaction commits its snapshots alongside its content changes. The first transaction records targets on the call document. Additional transactions record targets in its `steps` subcollection. An error or interrupted invocation can have committed steps. Inspect these before retrying or manually restoring content.
+- Keep each entry under the repository's document-size safety margin. Large snapshots use gzip-compressed, base64-encoded JSON. A value that still exceeds its allocation carries a truncation flag, byte length and SHA-256 digest. Manual restoration of a truncated value requires another copy such as a database backup.
 - Firestore rules: `allow read, write: if false` (Admin SDK only).
-- Admin UI viewer: future work.
+- The connection page links to a grant’s write history. Administrators can inspect full snapshots and step records in the Firestore console.
 
 ## 8. Limits and safety
 
@@ -244,9 +255,9 @@ One document per write tool call:
 2. Smoke-test in Claude (web and Desktop) and ChatGPT: connect, sign in, read, create, edit.
 3. Production deploy, teacher onboarding (paste URL → sign in), and a short "what it can and can't do" note for the teacher.
 
-## 10. Open questions
+## 10. Hosted acceptance
 
-None blocking. To verify during the build: ChatGPT's exact OAuth redirect URI, and whether Claude also uses a `claude.com` callback.
+Record the staging URL, connector client and the draft content ID when completing the hosted smoke tests in §9.
 
 ## 11. Resolved decisions log (2026-12-03)
 
