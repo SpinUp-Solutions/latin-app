@@ -190,6 +190,18 @@ it('leaves out a request decided between the date scan and the full read', async
   expect(pending.body.data).toMatchObject({ page: 0, total: 0 });
 });
 
+it('returns a conflict when the pending list changes on all three read attempts', async () => {
+  stored = Array.from({ length: 4 }, (_, n) => pendingRequest(n));
+  const removeRequest = jest.fn(() => { stored.pop(); });
+  betweenReads = removeRequest;
+
+  const response = await list('status=pending');
+
+  expect(response.status).toBe(409);
+  expect(response.body.code).toBe('REQUEST_LIST_CHANGED');
+  expect(removeRequest).toHaveBeenCalledTimes(3);
+});
+
 it.each(['-1', '1.5', 'two'])('rejects page %s', async page => {
   const response = await list(`status=pending&page=${page}`);
 
