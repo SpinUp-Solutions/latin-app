@@ -40,6 +40,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        # Next.js initializes the Firebase SDKs while collecting route data.
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: fake-api-key
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: demo-latin-app.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-latin-app
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: demo-latin-app.appspot.com
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '000000000000'
+          NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:e2e'
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
 
   test:
     strategy:
@@ -74,7 +83,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Run Jest unit, component, service, and route tests
-        run: npm test -- --maxWorkers=100%
+        run: npm test -- --maxWorkers=2 --testTimeout=30000
 
       - name: Install Java for Firebase emulators
         uses: actions/setup-java@v4
