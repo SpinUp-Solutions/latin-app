@@ -214,6 +214,14 @@ service cloud.firestore {
         && collection != 'vocabulary_word_deletion_challenges'
         && collection != 'content_sync_locks'
         && collection != 'vocabulary_content_state'
+        // OAuth credentials, grants, settings and their audit trail are Admin SDK only.
+        && collection != 'oauthClients'
+        && collection != 'oauthAuthCodes'
+        && collection != 'oauthGrants'
+        && collection != 'oauthTokens'
+        && collection != 'oauthThrottles'
+        && collection != 'mcpSettings'
+        && collection != 'mcpAuditLog'
         && collection != 'users';
     }
   }
