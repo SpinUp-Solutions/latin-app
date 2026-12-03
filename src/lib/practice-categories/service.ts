@@ -1,3 +1,5 @@
+import { applyCategoryMutation, compactOrderChanges } from '@/src/lib/practice-categories/compaction.server';
+import { readCurriculumDocuments } from '@/src/lib/learning-units/curriculum-reads.server';
 import { createHash } from 'node:crypto';
 import type {
   DocumentData,
@@ -13,6 +15,9 @@ import {
   PRACTICE_CATEGORIES_COLLECTION,
   PRACTICE_CATEGORY_MEMBERSHIPS_COLLECTION,
 } from '@/shared/constants/firestore';
+import { writeCurriculumOrder } from '@/src/lib/learning-units/curriculum-order.server';
+import { estimateFirestoreDocumentBytes } from '@/src/lib/tests/firestore-size';
+import { RequestError } from '@/src/lib/domain-error';
 import { adminDb } from '@/src/services/firebase-admin';
 import type { Lesson, LessonSummary } from '@/src/types/lesson';
 import type {
@@ -117,11 +122,18 @@ export function getPracticeCategoryMembershipId(categoryId: string, lessonId: st
     .digest('base64url');
 }
 
+function checkCategorySize(category: PracticeCategory) {
+  if (estimateFirestoreDocumentBytes({ ...category }) > 900 * 1024)
+    throw new RequestError(422, 'CATEGORY_TOO_LARGE', 'This category is too large to save safely');
+}
+
 function categoryFromSnapshot(snapshot: DocumentSnapshot): PracticeCategory {
   if (!snapshot.exists) {
     throw new PracticeCategoryError('CATEGORY_NOT_FOUND', 'Practice category not found', 404);
   }
   const data = snapshot.data() ?? {};
+  if (data._deletionPending)
+    throw new PracticeCategoryError('STALE_CATEGORY_DATA', 'This record is pending deletion', 409);
   const parsed = practiceCategoryDocumentSchema.safeParse({
     ...data,
     id: snapshot.id,
@@ -139,6 +151,8 @@ function categoryFromSnapshot(snapshot: DocumentSnapshot): PracticeCategory {
 
 function membershipFromSnapshot(snapshot: DocumentSnapshot): PracticeCategoryMembership {
   const data = snapshot.data() ?? {};
+  if (data._deletionPending)
+    throw new PracticeCategoryError('STALE_CATEGORY_DATA', 'This record is pending deletion', 409);
   const parsed = practiceCategoryMembershipDocumentSchema.safeParse({
     ...data,
     id: snapshot.id,
@@ -161,7 +175,12 @@ function assertExactScope(
 ) {
   const actual = new Set(actualIds);
   const supplied = new Set(orderedIds);
-  if (supplied.size !== orderedIds.length || actual.size !== supplied.size || orderedIds.some(id => !actual.has(id))) {
+  if (
+    actual.size !== actualIds.length ||
+    supplied.size !== orderedIds.length ||
+    actual.size !== supplied.size ||
+    orderedIds.some(id => !actual.has(id))
+  ) {
     throw new PracticeCategoryError(code, 'The ordered list changed elsewhere. Refresh it and try again.', 409);
   }
 }
@@ -254,7 +273,10 @@ export class PracticeCategoryService {
     const lessonIds = unique(
       categoryMemberships.flatMap(memberships => memberships.map(membership => membership.lessonId))
     );
-    const lessonSnapshots = lessonIds.length ? await this.db.getAll(...lessonIds.map(id => this.lessons.doc(id))) : [];
+    const lessonSnapshots = await readCurriculumDocuments(
+      this.db,
+      lessonIds.map(id => this.lessons.doc(id))
+    );
     const lessonsById = new Map(lessonSnapshots.filter(doc => doc.exists).map(doc => [doc.id, doc.data()]));
 
     return categories.map((category, index) => {
@@ -280,7 +302,7 @@ export class PracticeCategoryService {
     const ref = this.categories.doc();
     const normalizedName = normalizeCategoryName(input.name);
 
-    return runVocabularyContentMutation(this.db, async transaction => {
+    return applyCategoryMutation(this.db, async transaction => {
       const conflictQuery = this.categories
         .where('lessonType', '==', input.lessonType)
         .where('normalizedName', '==', normalizedName)
@@ -300,7 +322,7 @@ export class PracticeCategoryService {
 
       const now = new Date().toISOString();
       const activeCategories = activeSnapshot.docs.map(categoryFromSnapshot).sort(byCategoryOrder);
-      this.compactCategoryOrder(transaction, activeCategories, now, actorId);
+
       const category: PracticeCategory = {
         id: ref.id,
         lessonType: input.lessonType,
@@ -315,8 +337,15 @@ export class PracticeCategoryService {
         updatedAt: now,
         updatedBy: actorId,
       };
-      transaction.create(ref, category);
-      return category;
+      checkCategorySize(category);
+      const writes = compactOrderChanges(
+        activeCategories,
+        item => item.categoryOrder,
+        (item, categoryOrder) =>
+          transaction.update(this.categories.doc(item.id), { categoryOrder, updatedAt: now, updatedBy: actorId })
+      );
+      writes.push(() => transaction.create(ref, category));
+      return { writes, result: category };
     });
   }
 
@@ -357,8 +386,10 @@ export class PracticeCategoryService {
         updatedAt: now,
         updatedBy: actorId,
       };
+      const tags = [...compacted, tag];
+      checkCategorySize({ ...category, tags, updatedAt: now, updatedBy: actorId });
       transaction.update(categoryRef, {
-        tags: [...compacted, tag],
+        tags,
         updatedAt: now,
         updatedBy: actorId,
       });
@@ -421,6 +452,7 @@ export class PracticeCategoryService {
         });
       }
 
+      checkCategorySize({ ...category, tags, updatedAt: now, updatedBy: actorId });
       transaction.update(categoryRef, { tags, updatedAt: now, updatedBy: actorId });
       return updated;
     });
@@ -479,6 +511,7 @@ export class PracticeCategoryService {
       const tags = category.tags.map(tag =>
         tag.status === 'active' ? { ...tag, tagOrder: orderById.get(tag.id)!, updatedAt: now, updatedBy: actorId } : tag
       );
+      checkCategorySize({ ...category, tags, updatedAt: now, updatedBy: actorId });
       transaction.update(categoryRef, { tags, updatedAt: now, updatedBy: actorId });
       return tags.filter(tag => tag.status === 'active').sort(byTagOrder);
     });
@@ -547,7 +580,10 @@ export class PracticeCategoryService {
         }
       }
 
-      transaction.set(ref, updated);
+      const document = { ...snapshot.data(), ...updated };
+      if (!Object.hasOwn(updated, 'description')) delete document.description;
+      checkCategorySize(document);
+      transaction.set(ref, document);
       return updated;
     });
   }
@@ -583,7 +619,7 @@ export class PracticeCategoryService {
     orderedCategoryIds: string[],
     actorId: string
   ): Promise<PracticeCategory[]> {
-    return runVocabularyContentMutation(this.db, async transaction => {
+    return writeCurriculumOrder(this.db, orderedCategoryIds, async (transaction, batch, offset) => {
       const snapshot = await transaction.get(this.activeCategoriesQuery(lessonType));
       const categories = snapshot.docs.map(categoryFromSnapshot);
       assertExactScope(
@@ -594,7 +630,7 @@ export class PracticeCategoryService {
 
       const now = new Date().toISOString();
       const byId = new Map(categories.map(category => [category.id, category]));
-      const ordered = orderedCategoryIds.map((id, index) => ({ ...byId.get(id)!, categoryOrder: index }));
+      const ordered = batch.map((id, index) => ({ ...byId.get(id)!, categoryOrder: offset + index }));
       ordered.forEach(category => {
         transaction.update(this.categories.doc(category.id), {
           categoryOrder: category.categoryOrder,
@@ -616,9 +652,10 @@ export class PracticeCategoryService {
     ]);
     const category = categoryFromSnapshot(categorySnapshot);
     const memberships = membershipSnapshot.docs.map(membershipFromSnapshot).sort(byLessonOrder);
-    const assignedSnapshots = memberships.length
-      ? await this.db.getAll(...memberships.map(membership => this.lessons.doc(membership.lessonId)))
-      : [];
+    const assignedSnapshots = await readCurriculumDocuments(
+      this.db,
+      memberships.map(membership => this.lessons.doc(membership.lessonId))
+    );
     const assignedById = new Map(assignedSnapshots.map(snapshot => [snapshot.id, snapshot]));
     const lessons = memberships.map(membership => {
       const lessonSnapshot = assignedById.get(membership.lessonId);
@@ -686,7 +723,7 @@ export class PracticeCategoryService {
 
   async addLessons(categoryId: string, lessonIds: string[], actorId: string): Promise<PracticeCategoryMembership[]> {
     const categoryRef = this.categories.doc(categoryId);
-    return runVocabularyContentMutation(this.db, async transaction => {
+    return applyCategoryMutation(this.db, async transaction => {
       const [categorySnapshot, membershipSnapshot] = await Promise.all([
         transaction.get(categoryRef),
         transaction.get(this.categoryMembershipsQuery(categoryId)),
@@ -703,7 +740,10 @@ export class PracticeCategoryService {
         );
       }
 
-      const lessonSnapshots = await transaction.getAll(...lessonIds.map(lessonId => this.lessons.doc(lessonId)));
+      const lessonSnapshots = await readCurriculumDocuments(
+        transaction,
+        lessonIds.map(lessonId => this.lessons.doc(lessonId))
+      );
       const lessonById = new Map(lessonSnapshots.map(snapshot => [snapshot.id, snapshot]));
 
       lessonIds.forEach(lessonId => {
@@ -729,20 +769,22 @@ export class PracticeCategoryService {
       });
 
       const now = new Date().toISOString();
-      const compactedCurrent = currentDocs.map((item, index) => {
-        if (item.membership.lessonOrder !== index) {
-          transaction.update(item.snapshot.ref, {
-            lessonOrder: index,
-            updatedAt: now,
-            updatedBy: actorId,
-          });
-          return { ...item.membership, lessonOrder: index, updatedAt: now, updatedBy: actorId };
-        }
-        return item.membership;
-      });
-      const compactedByLessonId = new Map(compactedCurrent.map(membership => [membership.lessonId, membership]));
+      const writes = compactOrderChanges(
+        currentDocs,
+        item => item.membership.lessonOrder,
+        (item, lessonOrder) =>
+          transaction.update(item.snapshot.ref, { lessonOrder, updatedAt: now, updatedBy: actorId })
+      );
+      const compactedByLessonId = new Map(
+        currentDocs.map(({ membership }, index) => [
+          membership.lessonId,
+          membership.lessonOrder === index
+            ? membership
+            : { ...membership, lessonOrder: index, updatedAt: now, updatedBy: actorId },
+        ])
+      );
       const result: PracticeCategoryMembership[] = [];
-      let nextOrder = compactedCurrent.length;
+      let nextOrder = currentDocs.length;
       lessonIds.forEach(lessonId => {
         const existing = compactedByLessonId.get(lessonId);
         if (existing) {
@@ -761,16 +803,16 @@ export class PracticeCategoryService {
           updatedAt: now,
           updatedBy: actorId,
         };
-        transaction.create(this.memberships.doc(id), membership);
+        writes.push(() => transaction.create(this.memberships.doc(id), membership));
         result.push(membership);
       });
-      return result;
+      return { writes, result };
     });
   }
 
   async removeLesson(categoryId: string, lessonId: string, actorId: string): Promise<boolean> {
     const categoryRef = this.categories.doc(categoryId);
-    return runVocabularyContentMutation(this.db, async transaction => {
+    return applyCategoryMutation(this.db, async transaction => {
       const [categorySnapshot, membershipSnapshot] = await Promise.all([
         transaction.get(categoryRef),
         transaction.get(this.categoryMembershipsQuery(categoryId)),
@@ -779,16 +821,16 @@ export class PracticeCategoryService {
 
       const currentDocs = sortedMembershipDocs(membershipSnapshot);
       const target = currentDocs.find(item => item.membership.lessonId === lessonId);
-      if (!target) return false;
-
-      transaction.delete(target.snapshot.ref);
-      compactLessonOrder(
-        transaction,
-        currentDocs.filter(item => item.membership.lessonId !== lessonId),
-        new Date().toISOString(),
-        actorId
+      if (!target) return { writes: [], result: false };
+      const now = new Date().toISOString();
+      const writes = compactOrderChanges(
+        currentDocs.filter(item => item !== target),
+        item => item.membership.lessonOrder,
+        (item, lessonOrder) =>
+          transaction.update(item.snapshot.ref, { lessonOrder, updatedAt: now, updatedBy: actorId })
       );
-      return true;
+      writes.push(() => transaction.delete(target.snapshot.ref));
+      return { writes, result: true };
     });
   }
 
@@ -798,7 +840,7 @@ export class PracticeCategoryService {
     actorId: string
   ): Promise<PracticeCategoryMembership[]> {
     const categoryRef = this.categories.doc(categoryId);
-    return runVocabularyContentMutation(this.db, async transaction => {
+    return writeCurriculumOrder(this.db, orderedLessonIds, async (transaction, batch, offset) => {
       const [categorySnapshot, membershipSnapshot] = await Promise.all([
         transaction.get(categoryRef),
         transaction.get(this.categoryMembershipsQuery(categoryId)),
@@ -818,16 +860,28 @@ export class PracticeCategoryService {
         'STALE_LESSON_ORDER'
       );
 
+      const lessons = await readCurriculumDocuments(
+        transaction,
+        orderedLessonIds.map(id => this.lessons.doc(id)),
+        ['kind', 'type', '_deletionPending']
+      );
+      if (
+        lessons.some(snapshot => {
+          const lesson = snapshot.data();
+          return !isCategorisableLesson(lesson) || lesson.type !== category.lessonType;
+        })
+      )
+        throw new PracticeCategoryError('INELIGIBLE_LESSON', 'The category contains an ineligible lesson', 409);
       const now = new Date().toISOString();
       const byLessonId = new Map(currentDocs.map(item => [item.membership.lessonId, item]));
-      return orderedLessonIds.map((lessonId, index) => {
+      return batch.map((lessonId, index) => {
         const item = byLessonId.get(lessonId)!;
         transaction.update(item.snapshot.ref, {
-          lessonOrder: index,
+          lessonOrder: offset + index,
           updatedAt: now,
           updatedBy: actorId,
         });
-        return { ...item.membership, lessonOrder: index, updatedAt: now, updatedBy: actorId };
+        return { ...item.membership, lessonOrder: offset + index, updatedAt: now, updatedBy: actorId };
       });
     });
   }
@@ -835,15 +889,16 @@ export class PracticeCategoryService {
   async replaceMembershipTags(
     categoryId: string,
     lessonId: string,
-    tagIds: string[],
+    requestedTags: string[] | { add: string[]; remove: string[] },
     actorId: string
   ): Promise<PracticeCategoryMembership> {
     const categoryRef = this.categories.doc(categoryId);
     const membershipRef = this.memberships.doc(getPracticeCategoryMembershipId(categoryId, lessonId));
     return runVocabularyContentMutation(this.db, async transaction => {
-      const [categorySnapshot, membershipSnapshot] = await Promise.all([
+      const [categorySnapshot, membershipSnapshot, lessonSnapshot] = await Promise.all([
         transaction.get(categoryRef),
         transaction.get(membershipRef),
+        transaction.get(this.lessons.doc(lessonId)),
       ]);
       if (!categorySnapshot.exists) {
         throw new PracticeCategoryError('CATEGORY_NOT_FOUND', 'Practice category not found', 404);
@@ -853,7 +908,21 @@ export class PracticeCategoryService {
       }
 
       const category = categoryFromSnapshot(categorySnapshot);
+      const lesson = lessonSnapshot.data();
+      if (!isCategorisableLesson(lesson) || lesson.type !== category.lessonType) {
+        throw new PracticeCategoryError('INELIGIBLE_LESSON', 'Membership must reference an eligible lesson', 409);
+      }
       const membership = membershipFromSnapshot(membershipSnapshot);
+      if (membership.categoryId !== categoryId || membership.lessonId !== lessonId) {
+        throw new PracticeCategoryError(
+          'STALE_CATEGORY_DATA',
+          'Membership belongs to a different lesson or category',
+          409
+        );
+      }
+      const tagIds = Array.isArray(requestedTags)
+        ? requestedTags
+        : unique([...membership.tagIds.filter(id => !requestedTags.remove.includes(id)), ...requestedTags.add]);
       if (new Set(tagIds).size !== tagIds.length) {
         throw new PracticeCategoryError('TAG_CATEGORY_MISMATCH', 'tagIds must not contain duplicates', 400);
       }
@@ -921,9 +990,10 @@ export class PracticeCategoryService {
     const snapshots = await Promise.all(chunks.map(chunk => this.memberships.where('lessonId', 'in', chunk).get()));
     const memberships = snapshots.flatMap(snapshot => snapshot.docs.map(membershipFromSnapshot));
     const categoryIds = unique(memberships.map(membership => membership.categoryId));
-    const categorySnapshots = categoryIds.length
-      ? await this.db.getAll(...categoryIds.map(id => this.categories.doc(id)))
-      : [];
+    const categorySnapshots = await readCurriculumDocuments(
+      this.db,
+      categoryIds.map(id => this.categories.doc(id))
+    );
     const categoriesById = new Map<string, PracticeCategory>();
     categorySnapshots.forEach(snapshot => {
       if (!snapshot.exists) {
@@ -1007,9 +1077,10 @@ export class PracticeCategoryService {
       );
     }
 
-    const categorySnapshots = desiredIds.length
-      ? await transaction.getAll(...desiredIds.map(id => this.categories.doc(id)))
-      : [];
+    const categorySnapshots = await readCurriculumDocuments(
+      transaction,
+      desiredIds.map(id => this.categories.doc(id))
+    );
     const categoriesById = new Map<string, PracticeCategory>();
     categorySnapshots.forEach(snapshot => {
       if (!snapshot.exists) {

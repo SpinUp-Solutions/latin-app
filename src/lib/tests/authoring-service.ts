@@ -18,6 +18,8 @@ import { runVocabularyContentMutation } from '@/src/lib/vocabulary-pools/sync-lo
 import { toTestUnitSummary } from './domain';
 import { TestServiceError } from './errors';
 import {
+  assertSettingsRevision,
+  assertVersionRevision,
   buildVersionDraft,
   buildVersion,
   getVersionSummaries,
@@ -29,6 +31,7 @@ import {
 } from './persistence';
 import {
   createTestWithVersionSchema,
+  createTestUnitInputSchema,
   duplicateTestVersionInputSchema,
   testVersionDraftInputSchema,
   testVersionInputSchema,
@@ -118,8 +121,18 @@ export class TestAuthoringService {
     };
   }
 
-  async createTestWithVersion(input: CreateTestWithVersionInput, actorId: string) {
-    const parsed = createTestWithVersionSchema.parse(input);
+  async createTestWithVersion(
+    input: CreateTestWithVersionInput,
+    actorId: string,
+    mode: 'rotation' | 'draft' = 'rotation'
+  ) {
+    const parsed =
+      mode === 'draft'
+        ? {
+            test: createTestUnitInputSchema.parse(input.test),
+            version: testVersionDraftInputSchema.parse(input.version),
+          }
+        : createTestWithVersionSchema.parse(input);
     const testRef = this.units.doc(parsed.test.id);
     const versionRef = this.versions.doc(parsed.version.id);
     const draftRef = this.drafts.doc(parsed.version.id);
@@ -133,6 +146,7 @@ export class TestAuthoringService {
       if (existingTest.exists) {
         const existingData = existingTest.data();
         const sameTestVersionPair =
+          mode === 'rotation' &&
           existingData?.kind === 'test' &&
           existingVersion.exists &&
           !existingDraft.exists &&
@@ -176,11 +190,14 @@ export class TestAuthoringService {
       }
 
       const timestamp = this.now();
-      const version = buildVersion(this.now, parsed.version, actorId);
-      const test = testUnitCreateSchema.parse({
+      const version =
+        mode === 'draft'
+          ? buildVersionDraft(this.now, parsed.test.id, parsed.version, actorId)
+          : buildVersion(this.now, parsed.version, actorId);
+      const test = (mode === 'draft' ? testUnitSchema : testUnitCreateSchema).parse({
         ...parsed.test,
         kind: 'test',
-        rotationVersions: [{ versionId: version.id }],
+        rotationVersions: mode === 'draft' ? [] : [{ versionId: version.id }],
         createdAt: timestamp,
         createdBy: actorId,
         updatedAt: timestamp,
@@ -194,18 +211,24 @@ export class TestAuthoringService {
         version
       );
       applyVocabularyPoolAssignmentRevisions();
-      transaction.create(versionRef, version);
+      transaction.create(mode === 'draft' ? draftRef : versionRef, version);
       transaction.create(testRef, test);
       return { test, version, recovered: false };
     });
   }
 
-  async updateTest(testId: string, input: UpdateTestUnitInput, actorId: string): Promise<TestUnit> {
+  async updateTest(
+    testId: string,
+    input: UpdateTestUnitInput,
+    actorId: string,
+    expectedSettingsRevision?: string
+  ): Promise<TestUnit> {
     const changes = updateTestUnitInputSchema.parse(input);
     const ref = this.units.doc(testId);
 
     return runVocabularyContentMutation(this.db, async transaction => {
       const current = parseTestSnapshot(await transaction.get(ref));
+      assertSettingsRevision(current, expectedSettingsRevision);
       const updated = testUnitSchema.parse({
         ...current,
         ...changes,
@@ -217,7 +240,13 @@ export class TestAuthoringService {
     });
   }
 
-  async updateTestWithVersion(testId: string, input: UpdateTestWithVersionInput, actorId: string) {
+  async updateTestWithVersion(
+    testId: string,
+    input: UpdateTestWithVersionInput,
+    actorId: string,
+    expectedRevision?: string,
+    expectedSettingsRevision?: string
+  ) {
     const changes = updateTestWithVersionInputSchema.parse(input);
     const testRef = this.units.doc(testId);
     const versionRef = this.versions.doc(changes.versionId);
@@ -228,10 +257,12 @@ export class TestAuthoringService {
         transaction.get(versionRef),
       ]);
       const currentTest = parseTestSnapshot(testSnapshot);
+      assertSettingsRevision(currentTest, expectedSettingsRevision);
       if (!currentTest.rotationVersions.some(reference => reference.versionId === changes.versionId)) {
         throw new TestServiceError('TEST_VERSION_NOT_IN_TEST', 'Test version is not assigned to this test', 409);
       }
       const currentVersion = parseVersionSnapshot(versionSnapshot);
+      assertVersionRevision(currentVersion, expectedRevision);
       const timestamp = this.now();
       const test = testUnitSchema.parse({
         ...currentTest,
@@ -316,7 +347,13 @@ export class TestAuthoringService {
     });
   }
 
-  async updateTestVersionDraft(testId: string, versionId: string, input: UpdateTestVersionDraftInput, actorId: string) {
+  async updateTestVersionDraft(
+    testId: string,
+    versionId: string,
+    input: UpdateTestVersionDraftInput,
+    actorId: string,
+    expectedRevision?: string
+  ) {
     const changes = updateTestVersionDraftInputSchema.parse(input);
     const testRef = this.units.doc(testId);
     const draftRef = this.drafts.doc(versionId);
@@ -325,6 +362,7 @@ export class TestAuthoringService {
       const [testSnapshot, draftSnapshot] = await Promise.all([transaction.get(testRef), transaction.get(draftRef)]);
       const currentTest = parseTestSnapshot(testSnapshot);
       const currentDraft = parseVersionDraftSnapshot(draftSnapshot);
+      assertVersionRevision(currentDraft, expectedRevision);
       if (currentDraft.testId !== testId) {
         throw new TestServiceError('TEST_VERSION_NOT_IN_TEST', 'Inactive version belongs to another test', 409);
       }

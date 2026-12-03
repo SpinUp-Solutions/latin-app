@@ -2,12 +2,13 @@ import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { LEARNING_UNITS_COLLECTION } from '@/shared/constants/firestore';
 import { adminDb } from '@/src/services/firebase-admin';
 import type { Lesson } from '@/src/types/lesson';
+import { estimateFirestoreDocumentBytes } from '@/src/lib/tests/firestore-size';
 import { RequestError } from '@/src/lib/domain-error';
 import {
   optionalPracticeCategoryIdsSchema,
   optionalPracticeCategorySelectionsSchema,
 } from '@/src/lib/practice-categories/schemas';
-import { practiceCategoryService } from '@/src/lib/practice-categories/service';
+import { PracticeCategoryService } from '@/src/lib/practice-categories/service';
 import { assertVocabularyPoolAssignmentsAllowedInTransaction } from '@/src/lib/vocabulary-pools/assignment.server';
 import { runVocabularyContentMutation } from '@/src/lib/vocabulary-pools/sync-lock.server';
 import { validateLessonProgression } from '@/src/utils/lessonProgress';
@@ -76,6 +77,7 @@ export async function saveLessonInTransaction(
   if ((stored && !isLessonDocumentData(stored)) || (!stored && mode === 'update')) {
     throw new RequestError(404, 'LESSON_NOT_FOUND', 'Lesson not found');
   }
+  if (stored?._deletionPending) throw new RequestError(409, 'LESSON_PENDING', 'This lesson is pending deletion');
   const existing = stored as Partial<Lesson> | undefined;
 
   await assertLegacyNormalPlacementChangeAllowedInTransaction(transaction, db, existing, {
@@ -117,13 +119,16 @@ export async function saveLessonInTransaction(
     publishedBy: existing?.publishedBy || null,
   });
 
+  if (estimateFirestoreDocumentBytes(document) > 900 * 1024) {
+    throw new RequestError(422, 'LESSON_TOO_LARGE', 'The lesson is too large to save safely');
+  }
   const applyVocabularyPoolAssignmentRevisions = await assertVocabularyPoolAssignmentsAllowedInTransaction(
     transaction,
     db,
     stored,
     document
   );
-  const assignments = await practiceCategoryService.reconcileLessonCategoriesInTransaction(transaction, {
+  const assignments = await new PracticeCategoryService(db).reconcileLessonCategoriesInTransaction(transaction, {
     lessonId: lesson.id,
     lesson: document,
     ...(input.practiceCategorySelections !== undefined
@@ -148,9 +153,9 @@ export async function saveLessonInTransaction(
 }
 
 /** Creates or updates a lesson from an untrusted payload. */
-export async function saveLesson(rawLesson: unknown, actorId: string, mode: LessonSaveMode) {
+export async function saveLesson(rawLesson: unknown, actorId: string, mode: LessonSaveMode, db: Firestore = adminDb) {
   const input = parseLessonSaveInput(rawLesson);
-  return runVocabularyContentMutation(adminDb, transaction =>
-    saveLessonInTransaction(transaction, adminDb, input, actorId, mode)
+  return runVocabularyContentMutation(db, transaction =>
+    saveLessonInTransaction(transaction, db, input, actorId, mode)
   );
 }

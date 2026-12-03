@@ -11,8 +11,8 @@ const mockAssertPoolAssignments = jest.fn(async (..._args: unknown[]) => mockApp
 
 jest.mock('@/src/services/firebase-admin', () => ({ adminDb: {} }));
 jest.mock('@/src/lib/practice-categories/service', () => ({
-  practiceCategoryService: {
-    reconcileLessonCategoriesInTransaction: (...args: unknown[]) => mockReconcile(...args),
+  PracticeCategoryService: class {
+    reconcileLessonCategoriesInTransaction = (...args: unknown[]) => mockReconcile(...args);
   },
 }));
 jest.mock('@/src/lib/vocabulary-pools/assignment.server', () => ({

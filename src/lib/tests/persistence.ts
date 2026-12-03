@@ -1,3 +1,4 @@
+import { fingerprint } from './sections.server';
 import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import { TEST_VERSIONS_COLLECTION } from '@/shared/constants/firestore';
 import { normalizeLearningUnit } from '@/src/lib/learning-units/domain';
@@ -20,6 +21,24 @@ const chunk = <T>(values: T[], size: number): T[][] => {
   for (let index = 0; index < values.length; index += size) chunks.push(values.slice(index, index + size));
   return chunks;
 };
+
+type AssessmentSettings = Pick<TestUnit, 'title' | 'description' | 'passingPercentage'>;
+
+export function settingsRevision({ title, description, passingPercentage }: AssessmentSettings) {
+  return fingerprint({ title, description, passingPercentage });
+}
+
+export function assertSettingsRevision(current: AssessmentSettings, expectedRevision?: string) {
+  if (expectedRevision !== undefined && settingsRevision(current) !== expectedRevision) {
+    throw new TestServiceError('STALE_TEST_DATA', 'The settings changed. Read them again before editing.', 409);
+  }
+}
+
+export function assertVersionRevision(version: TestVersion, expectedRevision?: string) {
+  if (expectedRevision !== undefined && fingerprint(version) !== expectedRevision) {
+    throw new TestServiceError('STALE_TEST_VERSION_DATA', 'The version changed. Read it again before editing.', 409);
+  }
+}
 
 export function parseVersionSnapshot(snapshot: DocumentSnapshot): TestVersion {
   if (!snapshot.exists) {
@@ -185,6 +204,16 @@ export async function getVersionSummariesById(
   return summariesById;
 }
 
+// Authored versions are JSON documents. Optional properties left undefined by
+// the editor or ID regenerator must be omitted before passing them to Firestore.
+function versionDocumentForWrite<T extends TestVersion>(version: T): T {
+  const json = JSON.stringify(version);
+  if (Buffer.byteLength(json, 'utf8') > 750 * 1024) {
+    throw new TestServiceError('TEST_VERSION_TOO_LARGE', 'This version is too large to save safely.', 422);
+  }
+  return JSON.parse(json) as T;
+}
+
 export function buildVersion(
   now: () => string,
   input: TestVersionInput,
@@ -193,14 +222,16 @@ export function buildVersion(
 ): TestVersion {
   const timestamp = now();
   const parsedInput = testVersionInputSchema.parse(input);
-  return testVersionDocumentSchema.parse({
-    ...parsedInput,
-    ...getTestVersionSummaryFields(parsedInput.pages),
-    createdAt: created?.createdAt ?? timestamp,
-    createdBy: created?.createdBy ?? actorId,
-    updatedAt: timestamp,
-    updatedBy: actorId,
-  }) as TestVersion;
+  return versionDocumentForWrite(
+    testVersionDocumentSchema.parse({
+      ...parsedInput,
+      ...getTestVersionSummaryFields(parsedInput.pages),
+      createdAt: created?.createdAt ?? timestamp,
+      createdBy: created?.createdBy ?? actorId,
+      updatedAt: timestamp,
+      updatedBy: actorId,
+    }) as TestVersion
+  );
 }
 
 export function buildVersionDraft(
@@ -211,13 +242,15 @@ export function buildVersionDraft(
   created?: Pick<TestVersionDraft, 'createdAt' | 'createdBy'>
 ): TestVersionDraft {
   const timestamp = now();
-  return testVersionDraftDocumentSchema.parse({
-    ...input,
-    testId,
-    ...getTestVersionSummaryFields(input.pages),
-    createdAt: created?.createdAt ?? timestamp,
-    createdBy: created?.createdBy ?? actorId,
-    updatedAt: timestamp,
-    updatedBy: actorId,
-  }) as TestVersionDraft;
+  return versionDocumentForWrite(
+    testVersionDraftDocumentSchema.parse({
+      ...input,
+      testId,
+      ...getTestVersionSummaryFields(input.pages),
+      createdAt: created?.createdAt ?? timestamp,
+      createdBy: created?.createdBy ?? actorId,
+      updatedAt: timestamp,
+      updatedBy: actorId,
+    }) as TestVersionDraft
+  );
 }
