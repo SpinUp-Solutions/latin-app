@@ -16,7 +16,7 @@ import {
   extractStepValue,
   extractStepValuesFromPaths,
   getAcceptedAnswersForStep,
-  getDisplayForm,
+  formatSingleFieldReadings,
 } from '@/src/utils/exercises/formIdentificationHelpers';
 import { getExerciseDisplayForm, hasSelectedForm } from '@/src/utils/exercises/formSelection';
 import { getGeneratedFormIdentificationConfigurationMessages } from '@/src/utils/exercises/formIdentificationConfiguration';
@@ -25,11 +25,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { GeneratedVocabularyFilters } from './GeneratedVocabularyFilters';
 import { GeneratedPoolSourceFields } from './GeneratedPoolSourceFields';
 import { GeneratedUniqueWordCountField } from './GeneratedUniqueWordCountField';
-import {
-  DEFAULT_POS_FILTERS,
-  getAppliedUniqueWordCount,
-  getWordSourceUpdate,
-} from '@/src/utils/exercises/generatorConfigDefaults';
+import { getAppliedUniqueWordCount, getWordSourceUpdate } from '@/src/utils/exercises/generatorConfigDefaults';
 import { GeneratedExerciseSummary } from './GeneratedExerciseSummary';
 import { GeneratedPreviewPanel } from './GeneratedPreviewPanel';
 
@@ -59,10 +55,6 @@ const GeneratedFormIdentificationEditorView: React.FC<{
     });
   };
 
-  const handleResetFilters = () => {
-    editor.handleGlobalFiltersChange({ partOfSpeech: 'all', ...DEFAULT_POS_FILTERS });
-  };
-
   const filtersContent = (
     <GeneratedVocabularyFilters
       derivedFilters={editor.derivedFilters}
@@ -70,7 +62,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
       limitMode="combined"
       onCountChange={count => editor.updateConfig({ count })}
       onFiltersChange={editor.handleGlobalFiltersChange}
-      onReset={handleResetFilters}
+      onReset={editor.handleResetFilters}
       onApply={() => editor.setIsPreviewOpen(true)}
       isLoading={editor.isPreviewFetching}
     />
@@ -267,19 +259,8 @@ const GeneratedFormIdentificationEditorView: React.FC<{
             const prepared = prepareGeneratedFormIdentificationWord(editingContent, word);
             const wordSteps = prepared?.steps ?? [];
 
-            let primaryAnswersDisplay = '';
-            let optionalAnswersDisplay = '';
-
-            if (isSingleField && prepared) {
-              const formatPath = (path: Record<string, string | undefined>) =>
-                wordSteps
-                  .map(step => (path[step] ? getDisplayForm(step, path[step]) : null))
-                  .filter(Boolean)
-                  .join(',');
-
-              primaryAnswersDisplay = prepared.primary.map(formatPath).filter(Boolean).join(';');
-              optionalAnswersDisplay = prepared.optional.map(formatPath).filter(Boolean).join(';');
-            }
+            const optionalAnswersDisplay =
+              isSingleField && prepared && formatSingleFieldReadings(wordSteps, prepared.optional);
 
             const displayWord = getExerciseDisplayForm(word);
 
@@ -294,7 +275,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                     {isSingleField ? (
                       <>
                         <div className="text-gray-600">
-                          <strong>Answer:</strong> {primaryAnswersDisplay}
+                          <strong>Answer:</strong> {prepared && formatSingleFieldReadings(wordSteps, prepared.primary)}
                         </div>
                         {optionalAnswersDisplay && (
                           <div className="text-gray-500 text-xs">
@@ -319,12 +300,12 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                         const answers = getAcceptedAnswersForStep(
                           step,
                           uniquePrimaryValues.length > 0 ? uniquePrimaryValues[0] : displayValue
-                        );
+                        ).filter(answer => answer !== displayValue);
 
                         return (
                           <div key={step} className="text-gray-600">
                             <strong className="capitalize">{step.replace(/_/g, ' ')}:</strong> {displayValue}{' '}
-                            {answers.length > 1 && `(or ${answers.slice(1).join(', ')})`}
+                            {answers.length > 0 && `(or ${answers.join(', ')})`}
                             {uniqueOptionalValues.length > 0 && (
                               <span className="text-gray-400 text-xs ml-1">
                                 [optional: {uniqueOptionalValues.join(' OR ')}]

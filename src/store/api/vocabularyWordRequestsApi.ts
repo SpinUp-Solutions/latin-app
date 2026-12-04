@@ -1,7 +1,9 @@
 import { appApi, withSubscriptionDefaults } from './appApi';
+import { WORD_HEADWORDS_TAG } from './tags';
 import type {
   RootWordCandidate,
   VocabularyWordRequest,
+  VocabularyWordRequestPage,
   VocabularyWordRequestStatus,
 } from '@/shared/types/vocabulary/requests';
 import type { CostBreakdown, AIAutocompleteResponse } from '@/shared/openai/types';
@@ -14,13 +16,17 @@ interface ApiResponse<T> {
 
 export const vocabularyWordRequestsApi = appApi.injectEndpoints({
   endpoints: builder => ({
-    getVocabularyWordRequests: builder.query<VocabularyWordRequest[], { status?: VocabularyWordRequestStatus }>({
-      query: ({ status = 'pending' } = {}) => `/admin/vocabulary-word-requests?status=${status}`,
-      transformResponse: (response: ApiResponse<{ requests: VocabularyWordRequest[] }>) => response.data.requests,
+    /** Each page is cached on its own; the request mutations refresh every loaded page. */
+    getVocabularyWordRequests: builder.query<
+      VocabularyWordRequestPage,
+      { status?: VocabularyWordRequestStatus; page?: number }
+    >({
+      query: ({ status = 'pending', page = 0 } = {}) => `/admin/vocabulary-word-requests?status=${status}&page=${page}`,
+      transformResponse: (response: ApiResponse<VocabularyWordRequestPage>) => response.data,
       providesTags: result =>
         result
           ? [
-              ...result.map(({ id }) => ({ type: 'VocabularyWordRequest' as const, id })),
+              ...result.requests.map(({ id }) => ({ type: 'VocabularyWordRequest' as const, id })),
               { type: 'VocabularyWordRequestList', id: 'LIST' },
             ]
           : [{ type: 'VocabularyWordRequestList', id: 'LIST' }],
@@ -56,22 +62,35 @@ export const vocabularyWordRequestsApi = appApi.injectEndpoints({
         body: { draftWord },
       }),
       transformResponse: (response: ApiResponse<{ request: VocabularyWordRequest }>) => response.data.request,
-      invalidatesTags: (result, error, { id }) => [
-        { type: 'VocabularyWordRequest', id },
-        { type: 'VocabularyWordRequestList', id: 'LIST' },
-      ],
+      // A refused save must leave the local draft open, even if another admin just approved it.
+      invalidatesTags: (result, _error, { id }) =>
+        result
+          ? [
+              { type: 'VocabularyWordRequest', id },
+              { type: 'VocabularyWordRequestList', id: 'LIST' },
+            ]
+          : [],
     }),
 
-    approveVocabularyWordRequest: builder.mutation<{ request: VocabularyWordRequest; wordId: string }, string>({
-      query: id => ({
+    approveVocabularyWordRequest: builder.mutation<
+      { request: VocabularyWordRequest; wordId: string },
+      { id: string; confirmedHeadword?: string }
+    >({
+      query: ({ id, confirmedHeadword }) => ({
         url: `/admin/vocabulary-word-requests/${id}/approve`,
         method: 'POST',
+        body: { confirmedHeadword },
       }),
       transformResponse: (response: ApiResponse<{ request: VocabularyWordRequest; wordId: string }>) => response.data,
-      invalidatesTags: (result, error, id) => [
-        { type: 'VocabularyWordRequest', id },
-        { type: 'VocabularyWordRequestList', id: 'LIST' },
-      ],
+      invalidatesTags: (result, _error, { id }) =>
+        result
+          ? [
+              { type: 'VocabularyWordRequest', id },
+              { type: 'VocabularyWordRequestList', id: 'LIST' },
+              { type: 'WordCounts', id: 'COUNTS' },
+              WORD_HEADWORDS_TAG,
+            ]
+          : [],
     }),
 
     dismissVocabularyWordRequest: builder.mutation<VocabularyWordRequest, { id: string; reason?: string }>({

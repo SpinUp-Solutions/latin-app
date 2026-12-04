@@ -17,6 +17,10 @@ export const FormIdentificationStepSchema = z.enum([
 
 export type FormIdentificationStep = z.infer<typeof FormIdentificationStepSchema>;
 
+const FormPathSchema = z.record(z.string(), z.string().optional());
+// Additional full readings for the same required slot, keyed by primaryFormPaths index.
+const ReadingAlternativesSchema = z.record(z.string(), z.array(FormPathSchema)).optional();
+
 export const FormIdentificationItemSchema = z.object({
   id: z.string(),
   wordId: z.string(),
@@ -29,7 +33,8 @@ export const FormIdentificationItemSchema = z.object({
   correctAnswer: z.string(),
   acceptedAnswers: z.array(z.string()),
   hint: z.string().optional(),
-  primaryFormPaths: z.array(z.record(z.string(), z.string().optional())),
+  primaryFormPaths: z.array(FormPathSchema),
+  readingAlternatives: ReadingAlternativesSchema,
   optionalFormPaths: z.array(z.record(z.string(), z.string().optional())),
 });
 
@@ -46,7 +51,8 @@ export const SingleFieldFormIdentificationItemSchema = z.object({
   steps: z.array(FormIdentificationStepSchema),
   correctAnswerDisplay: z.string(),
   hint: z.string().optional(),
-  primaryFormPaths: z.array(z.record(z.string(), z.string().optional())),
+  primaryFormPaths: z.array(FormPathSchema),
+  readingAlternatives: ReadingAlternativesSchema,
   optionalFormPaths: z.array(z.record(z.string(), z.string().optional())),
 });
 
@@ -64,7 +70,8 @@ export const MultiAnswerFormIdentificationItemSchema = z.object({
   steps: z.array(FormIdentificationStepSchema),
   stepIndex: z.number(),
   totalSteps: z.number(),
-  primaryFormPaths: z.array(z.record(z.string(), z.string().optional())),
+  primaryFormPaths: z.array(FormPathSchema),
+  readingAlternatives: ReadingAlternativesSchema,
   optionalFormPaths: z.array(z.record(z.string(), z.string().optional())),
   hint: z.string().optional(),
   expectedAnswerCount: z.number(),

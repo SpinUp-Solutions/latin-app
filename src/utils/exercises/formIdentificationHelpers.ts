@@ -1,5 +1,5 @@
 import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
-import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
+import type { FormIdentificationItem, FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import { normalizeAnswer } from './helpers';
 import {
   CaseSchema,
@@ -129,6 +129,10 @@ export function getFallbackAnswerableStepsForWord(
   return support ? support.supportedSteps.filter(step => steps.includes(step)) : [];
 }
 
+export function formPathKey(path: Record<string, string | undefined>, steps: FormIdentificationStep[]) {
+  return steps.map(step => (path[step] || '').toLowerCase().trim()).join('|');
+}
+
 /**
  * Deduplicates paths based on only the values of the requested steps.
  *
@@ -142,15 +146,21 @@ export function getFallbackAnswerableStepsForWord(
  */
 export function deduplicatePathsBySteps(
   paths: Array<Record<string, string | undefined>>,
-  steps: FormIdentificationStep[]
+  steps: FormIdentificationStep[],
+  seen = new Set<string>()
 ): Array<Record<string, string | undefined>> {
-  const seen = new Set<string>();
   return paths.filter(path => {
-    const key = steps.map(step => (path[step] || '').toLowerCase().trim()).join('|');
+    const key = formPathKey(path, steps);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+/** In a comma-separated reading, one indeclinable answer covers all invariant fields. */
+export function compactReadingSteps(steps: FormIdentificationStep[], path: Record<string, string | undefined>) {
+  const firstInvariant = steps.find(step => path[step] === 'indeclinable');
+  return steps.filter(step => step === firstInvariant || path[step] !== 'indeclinable');
 }
 
 export function extractStepValuesFromPaths(
@@ -227,8 +237,14 @@ const NUMBER_NAMES: Record<string, string[]> = {
 
 const numberNames = (number: string) => NUMBER_NAMES[number] ?? [number];
 
-/** Every name with and without the noun ("3rd declension", "3rd"), ending on the bare names. */
-const withNoun = (names: string[], noun: string) => [...names.map(name => `${name} ${noun}`), ...names];
+const INDECLINABLE_FORM_VARIANTS = ['indecl.', 'indecl', 'indec.', 'indec', 'ind.', 'ind', 'indeclinable'];
+const INDECLINABLE_DECLENSION_VARIANTS = ['indeclinable declension', ...INDECLINABLE_FORM_VARIANTS];
+
+/** Every name with and without the noun ("3rd declension", "3rd decl.", "3rd"), ending on the bare names. */
+const withNoun = (names: string[], ...nouns: string[]) => [
+  ...nouns.flatMap(noun => names.map(name => `${name} ${noun}`)),
+  ...names,
+];
 
 type VariantMap = Record<string, string[]>;
 
@@ -263,16 +279,24 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
 
   const declension: VariantMap = {};
   NounDeclensionSchema.options.forEach(value => {
+    if (value === 'indeclinable') {
+      declension[value] = INDECLINABLE_DECLENSION_VARIANTS;
+      return;
+    }
     const names = numberNames(value.replace('-istem', ''));
-    declension[value] = withNoun(names, 'declension');
+    declension[value] = withNoun(names, 'declension', 'decl.');
     if (value.endsWith('-istem')) {
       declension[value].push(...names.flatMap(name => [`${name}-istem`, `${name} i-stem`, `${name} istem`]));
     }
   });
   AdjectiveDeclensionSchema.options.forEach(value => {
+    if (value === 'indeclinable') {
+      declension[value] = INDECLINABLE_DECLENSION_VARIANTS;
+      return;
+    }
     const [first, second] = value.split('-');
     if (!second) {
-      declension[value] = withNoun(numberNames(first), 'declension');
+      declension[value] = withNoun(numberNames(first), 'declension', 'decl.');
       return;
     }
     const seconds = numberNames(second);
@@ -281,7 +305,7 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
       `${name} and ${seconds[index]}`,
       `${name}-${seconds[index]}`,
     ]);
-    declension[value] = withNoun(['2-1-2', ...names], 'declension');
+    declension[value] = withNoun(['2-1-2', ...names], 'declension', 'decl.');
   });
 
   const conjugation: VariantMap = {};
@@ -305,25 +329,30 @@ const createVariantMap = (): Record<FormIdentificationStep, VariantMap> => {
   };
 
   return {
-    case: abbreviated(CaseSchema.options, {
-      nominative: 'nom',
-      genitive: 'gen',
-      dative: 'dat',
-      accusative: 'acc',
-      ablative: 'abl',
-      locative: 'loc',
-      vocative: 'voc',
-    }),
+    case: {
+      ...abbreviated(CaseSchema.options, {
+        nominative: 'nom',
+        genitive: 'gen',
+        dative: 'dat',
+        accusative: 'acc',
+        ablative: 'abl',
+        locative: 'loc',
+        vocative: 'voc',
+      }),
+      indeclinable: INDECLINABLE_FORM_VARIANTS,
+    },
     number: {
       singular: ['singular', 'sg', 'sing', 's'],
       plural: ['plural', 'pl', 'plur', 'p'],
-    } satisfies Record<(typeof NumberSchema.options)[number], string[]>,
+      indeclinable: INDECLINABLE_FORM_VARIANTS,
+    } satisfies Record<(typeof NumberSchema.options)[number] | 'indeclinable', string[]>,
     gender: {
       masculine: ['masculine', 'masc.', 'masc', 'm'],
       feminine: ['feminine', 'fem.', 'fem', 'f'],
       neuter: ['neuter', 'neut.', 'neut', 'n'],
       'masculine-feminine': generateMasculineFeminineVariants(),
-    } satisfies Record<(typeof GenderSchema.options)[number], string[]>,
+      indeclinable: INDECLINABLE_FORM_VARIANTS,
+    } satisfies Record<(typeof GenderSchema.options)[number] | 'indeclinable', string[]>,
     voice: {
       active: ['active', 'act.', 'act', 'a'],
       passive: ['passive', 'pass.', 'pass'],
@@ -426,6 +455,19 @@ export const getDisplayForm = (step: FormIdentificationStep, value: string): str
   const variants = variantsFor(step, value);
   return variants ? variants[variants.length - 1] : value;
 };
+
+export function formatSingleFieldReadings(
+  steps: FormIdentificationStep[],
+  paths: FormIdentificationItem['primaryFormPaths']
+) {
+  return paths
+    .map(path =>
+      compactReadingSteps(steps, path)
+        .map(step => getDisplayForm(step, path[step] ?? ''))
+        .join(',')
+    )
+    .join(';');
+}
 
 export const getHintForStep = (word: ExerciseWordResponse, step: FormIdentificationStep): string | undefined => {
   if (word.definitions && word.definitions.length > 0) {

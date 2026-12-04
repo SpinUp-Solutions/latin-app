@@ -240,6 +240,9 @@ function mapWord(
     optional_form_paths: optional?.length ? optional : undefined,
     ...(typeof data.conjugation === 'string' ? { conjugation: data.conjugation } : {}),
     ...(typeof data.declension === 'string' ? { declension: data.declension } : {}),
+    ...(typeof data.alternate_form === 'string' && data.alternate_form.trim()
+      ? { alternate_form: data.alternate_form }
+      : {}),
     ...(Array.isArray(data.definitions)
       ? { definitions: data.definitions.filter(value => typeof value === 'string') }
       : {}),

@@ -23,6 +23,7 @@ import {
   scoreGeneratedFormIdentificationItems,
   type ExerciseOfType,
 } from './grading';
+import { compactReadingSteps } from '@/src/utils/exercises/formIdentificationHelpers';
 import type { ResolvedFormIdentificationItem } from './generated-exercises';
 import {
   projectSupportingContent,
@@ -911,6 +912,19 @@ function buildGeneratedTranslationReview(
   };
 }
 
+function reviewAnswerDisplay(item: Exclude<ResolvedFormIdentificationItem, { acceptedAnswers: string[] }>) {
+  if (!item.readingAlternatives) return item.correctAnswerDisplay;
+  const readings = item.primaryFormPaths.map((primary, index) => {
+    const options = [primary, ...(item.readingAlternatives?.[index] ?? [])].map(path =>
+      compactReadingSteps(item.steps, path)
+        .map(step => path[step])
+        .join(', ')
+    );
+    return [...new Set(options)].join(' or ');
+  });
+  return 'step' in item ? `${item.steps.join(', ')}: ${readings.join('; ')}` : readings.join('; ');
+}
+
 function buildGeneratedFormIdentificationReview(
   exercise: ExerciseOfType<'generated-form-identification'>,
   answer: unknown,
@@ -930,7 +944,7 @@ function buildGeneratedFormIdentificationReview(
         stepIndex: item.stepIndex,
         totalSteps: item.totalSteps,
         expectedAnswerCount: item.expectedAnswerCount,
-        correctAnswerDisplay: item.correctAnswerDisplay,
+        correctAnswerDisplay: reviewAnswerDisplay(item),
       };
     }
     if (isStepItem(item)) {
@@ -948,7 +962,7 @@ function buildGeneratedFormIdentificationReview(
       word: item.word,
       selected_form: item.selected_form,
       steps: item.steps,
-      correctAnswerDisplay: item.correctAnswerDisplay,
+      correctAnswerDisplay: reviewAnswerDisplay(item),
     };
   });
   const answers = resolvedItems.map(item => {
@@ -1047,7 +1061,7 @@ function buildReviewExerciseItem(
   if (Math.abs(result.maxPoints - maxPointsFor(exercise)) > 1e-9) {
     throw new Error(`Submitted result for exercise ${exercise.id} does not match its frozen maximum points`);
   }
-  return reviewExerciseItemSchema.parse({
+  const item = reviewExerciseItemSchema.parse({
     id: exercise.id,
     type: exercise.type,
     title: exercise.title || exercise.type,
@@ -1062,6 +1076,13 @@ function buildReviewExerciseItem(
     },
     ...buildExerciseReviewDetails(exercise, answer, resolvedItems, input.translationGrades),
   });
+  // Old embedded attempts only froze the exercise total. If today's morphology
+  // rules produce a different breakdown, show the saved answers and total alone.
+  if (item.type === 'generated-form-identification') {
+    const reconstructed = item.itemResults.answers.reduce((sum, part) => sum + part.points.awardedPoints, 0);
+    if (Math.abs(reconstructed - result.awardedPoints) > 1e-9) item.itemResults.answers = [];
+  }
+  return item;
 }
 
 function buildReviewPage(

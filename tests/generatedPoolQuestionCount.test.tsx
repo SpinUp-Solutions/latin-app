@@ -1,13 +1,19 @@
 import React from 'react';
+import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MAX_GENERATED_WORD_COUNT } from '@/src/config/generatedExerciseLimits';
 import { ensureGeneratorConfig } from '@/src/utils/exercises/generatorConfigDefaults';
 import { GeneratedTranslationEditor } from '@/src/components/ui/admin/content-editor/GeneratedTranslationEditor';
 import { GeneratedFormIdentificationEditor } from '@/src/components/ui/admin/content-editor/GeneratedFormIdentificationEditor';
 
+afterEach(() => {
+  mockFormPreview = undefined;
+});
+
 const mockUpdateContent = jest.fn();
 const mockTranslationUpdateConfig = jest.fn();
 const mockFormUpdateConfig = jest.fn();
+let mockFormPreview: { words: ExerciseWordResponse[] } | undefined;
 let mockCount: number | 'all' = 5;
 let mockUniqueWordCount: number | null = null;
 let mockEditingContent: Record<string, unknown>;
@@ -58,13 +64,14 @@ jest.mock('@/src/hooks/useFormIdentificationEditor', () => ({
     derivedFilters: { partOfSpeech: 'all' },
     derivedFormSelection: undefined,
     handleGlobalFiltersChange: jest.fn(),
+    handleResetFilters: jest.fn(),
     handleToggleParadigm: jest.fn(),
     handleUpdateParadigmConfig: jest.fn(),
     isPreviewFetching: false,
-    isPreviewOpen: false,
+    isPreviewOpen: Boolean(mockFormPreview),
     paradigmConfigs: {},
     paradigmInfo: { availableParadigms: [], isLoading: false },
-    previewData: undefined,
+    previewData: mockFormPreview,
     previewError: undefined,
     setIsPreviewOpen: jest.fn(),
     updateConfig: mockFormUpdateConfig,
@@ -322,4 +329,33 @@ describe('saved pool count compatibility', () => {
     expect(ensureGeneratorConfig(savedConfig)).not.toHaveProperty('poolWordLimit');
     expect(savedConfig.poolWordLimit).toBe(5);
   });
+});
+
+it('previews one required indeclinable reading and the optional case reading', () => {
+  mockEditingContent = {
+    ...formExercise,
+    data: {
+      ...formExercise.data,
+      mode: 'single-field',
+      paradigmConfigs: { 'noun-declension': { steps: ['declension', 'case', 'number', 'gender'] } },
+    },
+  };
+  mockFormPreview = {
+    words: [
+      {
+        id: 'fas',
+        root_word: 'fās',
+        selected_form: 'fās',
+        dictionary_entry: null,
+        part_of_speech: 'noun',
+        declension: 'indeclinable',
+        gender: 'neuter',
+        form_path: { case: 'nominative', number: 'singular' },
+        optional_form_paths: [{ case: 'accusative', number: 'singular' }],
+      },
+    ],
+  };
+  render(<GeneratedFormIdentificationEditor />);
+  expect(screen.getByText('Answer:').parentElement).toHaveTextContent(/^Answer: indeclinable,n$/);
+  expect(screen.getByText('Optional:').parentElement).toHaveTextContent(/^Optional: indeclinable,acc,s,n$/);
 });

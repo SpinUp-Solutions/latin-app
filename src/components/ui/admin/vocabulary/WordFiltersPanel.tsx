@@ -1,3 +1,4 @@
+import { AdminSearchInput } from '@/src/components/admin/shell';
 import React, { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/src/components/ui/card';
 import { Button } from '@/src/components/ui/button';
@@ -20,6 +21,7 @@ import {
 } from '@/shared/types/vocabulary/schemas/enums';
 import { VerbConjugationSchema, type VerbConjugation } from '@/shared/types/vocabulary/schemas/verb-conjugation';
 import type { PoolFilters } from '@/src/types/pool-filters';
+import { formatDeclensionBadge } from '@/src/utils/schema-helpers';
 
 interface WordFiltersPanelProps {
   filters: PoolFilters & { limit?: number | 'all' };
@@ -40,12 +42,12 @@ const VERB_CONJUGATION_OPTIONS: MultiSelectOption[] = VerbConjugationSchema.opti
 
 const NOUN_DECLENSION_OPTIONS: MultiSelectOption[] = NounDeclensionSchema.options.map(v => ({
   value: v,
-  label: `Declension ${v}`,
+  label: formatDeclensionBadge(v),
 }));
 
 const ADJECTIVE_DECLENSION_OPTIONS: MultiSelectOption[] = AdjectiveDeclensionSchema.options.map(v => ({
   value: v,
-  label: `Declension ${v}`,
+  label: formatDeclensionBadge(v),
 }));
 
 const PRONOUN_TYPE_OPTIONS: MultiSelectOption[] = PronounTypeSchema.options.map(v => ({
@@ -136,12 +138,13 @@ export const WordFiltersPanel: React.FC<WordFiltersPanelProps> = ({
 
           <div className="space-y-2">
             <Label htmlFor="search">Word Search</Label>
-            <Input
+            <AdminSearchInput
               id="search"
-              type="text"
+              size="sm"
+              label="Word Search"
               placeholder="Search by word..."
               value={filters.search}
-              onChange={e => onFiltersChange({ search: e.target.value })}
+              onValueChange={search => onFiltersChange({ search })}
             />
           </div>
 

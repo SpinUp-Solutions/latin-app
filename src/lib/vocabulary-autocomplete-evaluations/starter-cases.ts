@@ -37,6 +37,15 @@ export const STARTER_VOCABULARY_EVALUATION_CASES: VocabularyEvaluationCaseInput[
     ],
   },
   {
+    title: 'Indeclinable nouns & adjectives: fās, frūgī, nēquam, quattuor',
+    entries: [
+      { id: 'fas', word: 'fās', partOfSpeech: 'noun' },
+      { id: 'frugi', word: 'frūgī', partOfSpeech: 'adjective' },
+      { id: 'nequam', word: 'nēquam', partOfSpeech: 'adjective' },
+      { id: 'quattuor', word: 'quattuor', partOfSpeech: 'adjective' },
+    ],
+  },
+  {
     title: 'Indeclinables: saepe, ad, et',
     entries: [
       { id: 'saepe', word: 'saepe', partOfSpeech: 'adverb' },

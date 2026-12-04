@@ -512,14 +512,16 @@ function flattenGeneratedFormIdentification(
     if (accepted?.length) expected.push(accepted.join(' or '));
     if (correctAnswer && !accepted?.includes(correctAnswer)) expected.push(correctAnswer);
     if (correctDisplay && !accepted?.length) expected.push(correctDisplay);
+    const heading = `${keyItem.word} — ${stepLabel}`;
+    const form = keyItem.selected_form ? [`Selected form: ${keyItem.selected_form}`] : [];
     return [
-      partScoreGroup(
-        `${keyItem.word} — ${stepLabel}`,
-        result,
-        keyItem.selected_form ? [`Selected form: ${keyItem.selected_form}`] : []
+      result ? partScoreGroup(heading, result, form) : group(heading, form),
+      group(
+        correctDisplay.includes('indeclinable') ? 'Accepted examples' : 'Expected answer',
+        expected.length > 0 ? expected : ['No accepted answer was recorded.'],
+        'answer'
       ),
-      group('Expected answer', expected.length > 0 ? expected : ['No accepted answer was recorded.'], 'answer'),
-      studentAnswerGroup([recorded(studentValue)], result),
+      result ? studentAnswerGroup([recorded(studentValue)], result) : group('Student answer', [recorded(studentValue)]),
     ];
   });
 }

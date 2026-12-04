@@ -1,11 +1,16 @@
 import { VocabularyWord, VocabularyWordWithId } from '@/src/types/vocabulary/index';
 import { appApi } from './appApi';
-import { STUDENT_POOLS_TAG } from './tags';
-import { VocabularyWordWithIdSchema } from '@/shared/types/vocabulary/schemas';
-import type { WordType } from '@/shared/types/vocabulary/schemas/enums';
+import { STUDENT_POOLS_TAG, WORD_HEADWORDS_TAG } from './tags';
+import { HeadwordMatchSchema, type HeadwordMatch, VocabularyWordWithIdSchema } from '@/shared/types/vocabulary/schemas';
+import type { AdjectiveDeclension, NounDeclension, WordType } from '@/shared/types/vocabulary/schemas/enums';
 import { z, ZodError } from 'zod';
 
 type ZodIssue = z.core.$ZodIssue;
+
+const normalizeMultiFilter = (value?: readonly string[] | 'all'): string | undefined => {
+  if (!value || value === 'all' || value.length === 0) return undefined;
+  return [...new Set(value)].sort().join(',');
+};
 
 interface WordsResponse {
   success: boolean;
@@ -40,6 +45,26 @@ export interface VocabularySearchResult {
   dictionary_entry: string | null;
 }
 
+const headwordMatches = (words: unknown[]) =>
+  words.flatMap(word => {
+    const parsed = HeadwordMatchSchema.safeParse(word);
+    return parsed.success ? [parsed.data] : [];
+  });
+const ConflictSchema = z.object({
+  status: z.literal(409),
+  data: z.object({
+    code: z.literal('WORD_ALREADY_EXISTS'),
+    headword: z.string().optional(),
+    existingWords: z.array(z.unknown()),
+  }),
+});
+export function existingHeadwordConflict(error: unknown) {
+  const parsed = ConflictSchema.safeParse(error);
+  return parsed.success
+    ? { headword: parsed.data.data.headword, words: headwordMatches(parsed.data.data.existingWords) }
+    : null;
+}
+
 export const vocabularyApi = appApi.injectEndpoints({
   endpoints: builder => ({
     getWords: builder.query<
@@ -47,16 +72,22 @@ export const vocabularyApi = appApi.injectEndpoints({
       {
         wordType?: string;
         coreType?: WordType | null;
+        nounDeclension?: NounDeclension[] | 'all';
+        adjectiveDeclension?: AdjectiveDeclension[] | 'all';
         search?: string;
         limit?: number;
         lastWordId?: string | null;
       }
     >({
-      query: ({ wordType, coreType, search, limit = 20, lastWordId }) => {
+      query: ({ wordType, coreType, nounDeclension, adjectiveDeclension, search, limit = 20, lastWordId }) => {
         const params = new URLSearchParams({ limit: limit.toString() });
 
         if (wordType && wordType !== 'all') params.append('wordType', wordType);
         if (coreType) params.append('coreType', coreType);
+        const nounDecl = wordType === 'noun' ? normalizeMultiFilter(nounDeclension) : undefined;
+        if (nounDecl) params.append('nounDeclension', nounDecl);
+        const adjectiveDecl = wordType === 'adjective' ? normalizeMultiFilter(adjectiveDeclension) : undefined;
+        if (adjectiveDecl) params.append('adjectiveDeclension', adjectiveDecl);
         if (search) params.append('search', search);
         if (lastWordId) params.append('lastWordId', lastWordId);
 
@@ -73,6 +104,10 @@ export const vocabularyApi = appApi.injectEndpoints({
         return {
           wordType: queryArgs.wordType,
           coreType: queryArgs.coreType,
+          nounDeclension:
+            queryArgs.wordType === 'noun' ? normalizeMultiFilter(queryArgs.nounDeclension) : undefined,
+          adjectiveDeclension:
+            queryArgs.wordType === 'adjective' ? normalizeMultiFilter(queryArgs.adjectiveDeclension) : undefined,
           search: queryArgs.search,
         };
       },
@@ -96,12 +131,28 @@ export const vocabularyApi = appApi.injectEndpoints({
         if (currentArg?.search !== previousArg.search) return true;
         if (currentArg?.wordType !== previousArg.wordType) return true;
         if (currentArg?.coreType !== previousArg.coreType) return true;
+        const currNounDecl =
+          currentArg?.wordType === 'noun' ? normalizeMultiFilter(currentArg.nounDeclension) : undefined;
+        const prevNounDecl =
+          previousArg.wordType === 'noun' ? normalizeMultiFilter(previousArg.nounDeclension) : undefined;
+        if (currNounDecl !== prevNounDecl) return true;
+        const currAdjDecl =
+          currentArg?.wordType === 'adjective' ? normalizeMultiFilter(currentArg.adjectiveDeclension) : undefined;
+        const prevAdjDecl =
+          previousArg.wordType === 'adjective' ? normalizeMultiFilter(previousArg.adjectiveDeclension) : undefined;
+        if (currAdjDecl !== prevAdjDecl) return true;
         return currentArg?.lastWordId !== previousArg.lastWordId;
       },
       providesTags: result =>
         result
           ? [...result.words.map(({ id }) => ({ type: 'Word' as const, id })), { type: 'WordList', id: 'LIST' }]
           : [{ type: 'WordList', id: 'LIST' }],
+    }),
+
+    getWordById: builder.query<{ word: VocabularyWordWithId }, string>({
+      query: id => `/admin/words/${encodeURIComponent(id)}`,
+      transformResponse: (response: { data: { word: VocabularyWordWithId } }) => response.data,
+      providesTags: (_result, _error, id) => [{ type: 'Word', id }],
     }),
 
     getWordTypeCounts: builder.query<Record<string, number>, void>({
@@ -149,12 +200,19 @@ export const vocabularyApi = appApi.injectEndpoints({
       ],
     }),
 
-    createWord: builder.mutation<VocabularyWordWithId, { wordData: Omit<VocabularyWord, 'createdAt' | 'updatedAt'> }>({
-      query: ({ wordData }) => {
+    createWord: builder.mutation<
+      VocabularyWordWithId,
+      {
+        wordData: Omit<VocabularyWord, 'createdAt' | 'updatedAt'>;
+        /** Create it even though the headword is already in the vocabulary (a homograph). */
+        allowDuplicate?: boolean;
+      }
+    >({
+      query: ({ wordData, allowDuplicate }) => {
         return {
           url: '/admin/words',
           method: 'POST',
-          body: wordData,
+          body: allowDuplicate ? { ...wordData, allowDuplicate: true } : wordData,
         };
       },
       transformResponse: (response: { success: boolean; data: { word: VocabularyWordWithId } }) => {
@@ -174,6 +232,15 @@ export const vocabularyApi = appApi.injectEndpoints({
       ],
     }),
 
+    /** Words already stored under this headword, ignoring macrons and capitals. */
+    findWordsByHeadword: builder.query<{ words: HeadwordMatch[] }, string>({
+      query: headword => `/admin/words?${new URLSearchParams({ headword })}`,
+      transformResponse: (response: { success: boolean; data: { words: unknown[] } }) => ({
+        words: headwordMatches(response.data.words),
+      }),
+      providesTags: [{ type: 'WordList', id: 'LIST' }, WORD_HEADWORDS_TAG],
+    }),
+
     searchWords: builder.query<VocabularySearchResult[], { search: string; limit?: number }>({
       query: ({ search, limit = 12 }) => {
         const params = new URLSearchParams({ search, limit: limit.toString() });
@@ -190,10 +257,10 @@ export const vocabularyApi = appApi.injectEndpoints({
         ...(confirmationToken ? { body: { confirmationToken } } : {}),
       }),
       transformResponse: (response: DeleteWordResponse) => response,
-      invalidatesTags: result =>
+      invalidatesTags: (result, _error, { wordId }) =>
         result?.success
           ? [
-              { type: 'Word', id: 'LIST' },
+              { type: 'Word', id: wordId },
               { type: 'WordList', id: 'LIST' },
               { type: 'WordCounts', id: 'COUNTS' },
               STUDENT_POOLS_TAG,
@@ -205,9 +272,11 @@ export const vocabularyApi = appApi.injectEndpoints({
 
 export const {
   useGetWordsQuery,
+  useGetWordByIdQuery,
   useGetWordTypeCountsQuery,
   useUpdateWordMutation,
   useCreateWordMutation,
+  useFindWordsByHeadwordQuery,
   useSearchWordsQuery,
   useLazySearchWordsQuery,
   useDeleteWordMutation,

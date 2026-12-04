@@ -66,6 +66,32 @@ describe('form identification answer spellings', () => {
     }
   );
 
+  it.each(['1st decl.', '1st decl', 'first decl.', '1 decl'])('accepts %j for a numbered declension', answer => {
+    expect(earns(answer, 'declension', '1')).toBe(true);
+    expect(getAcceptedAnswersForStep('declension', '1')).toContain('1st decl.');
+  });
+
+  it('accepts decl. for both noun and adjective declensions without leaking to other steps', () => {
+    expect(getAcceptedAnswersForStep('declension', '3').at(-1)).toBe(getDisplayForm('declension', '3'));
+    for (const path of [
+      { case: 'nominative', number: 'singular', declension: '3' },
+      { case: 'nominative', number: 'singular', declension: '3', degree: 'positive' },
+    ]) {
+      expect(
+        scoreSingleFieldFormIdentificationAnswer('3rd decl.', {
+          ...item('declension', '3'),
+          primaryFormPaths: [path],
+        }).earnedUnits
+      ).toBe(1);
+    }
+    expect(earns('3rd decl.', 'declension', '3-istem')).toBe(true);
+    expect(earns('1-2 decl.', 'declension', '1-2')).toBe(true);
+    expect(earns('1st and 2nd decl.', 'declension', '1-2')).toBe(true);
+    expect(earns('2-1-2 decl.', 'declension', '1-2')).toBe(true);
+    expect(earns('3rd decl.', 'conjugation', '3')).toBe(false);
+    expect(earns('1st decl.', 'person', 'first')).toBe(false);
+  });
+
   it('keeps declension and conjugation spellings apart', () => {
     for (const number of ['1', '2', '3', '4']) {
       expect(earns(`${number} conjugation`, 'declension', number)).toBe(false);

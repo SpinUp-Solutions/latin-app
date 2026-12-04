@@ -33,3 +33,15 @@ export type VocabularyWordRequest = {
   approvedWordId?: string | null;
   dismissedReason?: string | null;
 };
+
+/** The review list shows this many requests of one status per page. */
+export const VOCABULARY_WORD_REQUEST_PAGE_SIZE = 50;
+
+/** One page of the requests with a status, newest first, and how many there are in all. */
+export type VocabularyWordRequestPage = {
+  requests: VocabularyWordRequest[];
+  total: number;
+  /** The zero-based page served: the last page when the one asked for is past the end. */
+  page: number;
+  pageSize: number;
+};

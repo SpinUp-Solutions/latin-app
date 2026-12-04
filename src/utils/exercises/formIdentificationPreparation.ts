@@ -1,3 +1,4 @@
+import type { FormIdentificationItem } from '@/src/types/exercises/schemas/form-identification';
 import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
 import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises';
 import type { PartOfSpeech, PronounPerson, PronounType } from '@/shared/types/vocabulary/schemas/enums';
@@ -6,22 +7,46 @@ import { buildLegacyParadigmConfigs } from '@/src/utils/exercises/legacyExercise
 import {
   deduplicatePathsBySteps,
   enrichPathsWithSteps,
+  formPathKey,
   getAnswerableStepsForWord,
   getFallbackAnswerableStepsForWord,
 } from '@/src/utils/exercises/formIdentificationHelpers';
+import { stripMacrons } from '@/src/utils/exercises/helpers';
+import { parseIndeclinableSurfaceForms } from '@/src/utils/vocabulary/indeclinableTablePresets';
+
+type FormPath = FormIdentificationItem['primaryFormPaths'][number];
 
 export interface PreparedFormIdentificationWord {
   steps: ReturnType<typeof getAnswerableStepsForWord>;
-  primary: Array<Record<string, string | undefined>>;
-  optional: Array<Record<string, string | undefined>>;
+  primary: FormPath[];
+  optional: FormPath[];
+  readingAlternatives?: Record<string, FormPath[]>;
 }
 
 const getPaths = (word: ExerciseWordResponse) => ({
-  primary: (word.primary_form_paths || (word.form_path ? [word.form_path] : [])) as Array<
-    Record<string, string | undefined>
-  >,
-  optional: (word.optional_form_paths || []) as Array<Record<string, string | undefined>>,
+  primary: word.primary_form_paths || (word.form_path ? [word.form_path] : []),
+  optional: word.optional_form_paths || [],
 });
+
+/**
+ * True when an indeclinable noun/adjective's selected form is its invariant headword/alternate form
+ * (e.g. fās, frūgī, quattuor, positive nēquam, nīl, pote), and false for declined forms stored in
+ * the same table (e.g. comparative/superlative nēquior/nēquissimus, oblique nihilī/nihilō, plural mīlia).
+ */
+function isInvariantIndeclinableForm(word: ExerciseWordResponse): boolean {
+  if ((word.part_of_speech !== 'noun' && word.part_of_speech !== 'adjective') || word.declension !== 'indeclinable') {
+    return false;
+  }
+  const selectedKey = stripMacrons(word.selected_form || '')
+    .toLowerCase()
+    .trim();
+  if (!selectedKey) return false;
+
+  const headwordForms = parseIndeclinableSurfaceForms(word.root_word || '', word.alternate_form).map(form =>
+    stripMacrons(form).toLowerCase().trim()
+  );
+  return headwordForms.includes(selectedKey);
+}
 
 /**
  * Resolves the answerable steps and syncretic paths for a generated morphology
@@ -80,12 +105,32 @@ export function prepareGeneratedFormIdentificationWord(
     steps.every(step => Boolean(path[step]))
   );
 
-  const primary = deduplicatePathsBySteps(enrichedPrimary, steps);
-  if (primary.length === 0) return null;
+  if (enrichedPrimary.length === 0) return null;
+  const invariant = isInvariantIndeclinableForm(word);
+  const answerPath = (path: FormPath): FormPath => {
+    if (!invariant || (path.degree && path.degree !== 'positive')) return path;
+    return {
+      ...path,
+      declension: 'indeclinable',
+      case: 'indeclinable',
+      number: 'indeclinable',
+      ...(word.part_of_speech === 'adjective' ? { gender: 'indeclinable' } : {}),
+    };
+  };
 
+  const seen = new Set<string>();
+  const primary = deduplicatePathsBySteps(enrichedPrimary.map(answerPath), steps, seen);
+  const readingAlternatives: Record<string, FormPath[]> = {};
+  const slots = new Map(primary.map((path, index) => [formPathKey(path, steps), index]));
+  for (const path of deduplicatePathsBySteps(enrichedPrimary, steps, seen)) {
+    const canonical = answerPath(path);
+    const slot = slots.get(formPathKey(canonical, steps))!;
+    (readingAlternatives[slot] ??= []).push(path);
+  }
   return {
     steps,
     primary,
-    optional: deduplicatePathsBySteps(enrichedOptional, steps),
+    optional: deduplicatePathsBySteps(enrichedOptional, steps, seen),
+    ...(Object.keys(readingAlternatives).length > 0 && { readingAlternatives }),
   };
 }

@@ -18,9 +18,19 @@ interface MultiSelectProps {
   onChange: (value: string[] | 'all') => void;
   placeholder?: string;
   className?: string;
+  id?: string;
+  ariaLabel?: string;
 }
 
-export function MultiSelect({ options, value, onChange, placeholder = 'All', className }: MultiSelectProps) {
+export function MultiSelect({
+  options,
+  value,
+  onChange,
+  placeholder = 'All',
+  className,
+  id,
+  ariaLabel,
+}: MultiSelectProps) {
   const [open, setOpen] = React.useState(false);
   // Local-only visual state: user explicitly unchecked "All"
   const [uncheckedAll, setUncheckedAll] = React.useState(false);
@@ -82,6 +92,8 @@ export function MultiSelect({ options, value, onChange, placeholder = 'All', cla
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          id={id}
+          aria-label={ariaLabel}
           type="button"
           aria-expanded={open}
           className={cn(

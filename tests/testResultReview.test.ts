@@ -701,6 +701,31 @@ describe('submitted test review snapshot', () => {
     }
   });
 
+  it('preserves a frozen morphology grade when legacy answers would earn different points today', () => {
+    const exercise = generatedFormIdentificationExercise('step-by-step');
+    (exercise as Extract<Exercise, { type: 'generated-form-identification' }>).data.requireAllPrimaryAnswers = true;
+    const parts = ['case', 'number'].map((step, stepIndex) => ({
+      ...multiAnswerFormItem,
+      id: step,
+      step,
+      stepIndex,
+      expectedAnswerCount: 1,
+      primaryFormPaths: [{ case: 'accusative', number: 'singular' }],
+      correctAnswerDisplay: step === 'case' ? 'accusative' : 'singular',
+    }));
+    const saved = { type: 'generated-form-identification', answers: { case: 'dative', number: 'sg' } };
+    const review = buildReview([{ items: [exercise] }], {
+      resolvedExercises: { [exercise.id]: { items: parts } },
+      answers: { [exercise.id]: saved },
+      exerciseResults: { [exercise.id]: { awardedPoints: 0, maxPoints: 10 } },
+    });
+    expect(exerciseItem(review, 'generated-form-identification')).toMatchObject({
+      result: { awardedPoints: 0, maxPoints: 10 },
+      studentAnswer: saved,
+      itemResults: { answers: [] },
+    });
+  });
+
   it('marks multi-answer steps using the same compatible-path sequence as grading', () => {
     const paths = [
       { case: 'nominative', number: 'singular' },
