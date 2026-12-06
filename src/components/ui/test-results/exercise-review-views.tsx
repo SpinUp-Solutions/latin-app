@@ -1,5 +1,6 @@
 'use client';
 
+import { showsReadingExamples } from '@/src/lib/morphology/review-display';
 import React from 'react';
 import { Check, X } from 'lucide-react';
 import { Badge } from '@/src/components/ui/badge';
@@ -591,7 +592,7 @@ const GeneratedFormIdentificationExerciseReview = ({
         const value = result?.value ?? submitted ?? '';
         const stepLabel = 'step' in keyItem ? keyItem.step : keyItem.steps.join(' · ');
         const accepted = 'acceptedAnswers' in keyItem ? keyItem.acceptedAnswers : null;
-        const invariantKey = 'correctAnswerDisplay' in keyItem && keyItem.correctAnswerDisplay.includes('indeclinable');
+        const invariantKey = 'correctAnswerDisplay' in keyItem && showsReadingExamples(keyItem);
         return (
           <ReviewBlock key={keyItem.id} label={`${keyItem.word} — ${stepLabel}`}>
             <div className="space-y-2">

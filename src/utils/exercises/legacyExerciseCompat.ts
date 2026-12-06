@@ -16,7 +16,7 @@ import type {
 } from '@/src/types/exercises/base';
 import type { ParadigmConfigs, ParadigmConfig, FormParadigm } from '@/src/types/exercises/paradigm';
 import type { PartOfSpeech } from '@/shared/types/vocabulary/schemas/enums';
-import { PARADIGM_STEPS } from '@/src/config/paradigmDefinitions';
+import { PARADIGMS } from '@/src/config/paradigmDefinitions';
 import { VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
 
 /**
@@ -68,7 +68,7 @@ export function buildLegacyPosConfigs(config: LegacyAwareConfig): PosConfigs {
  * Uses all available paradigm steps as defaults since the old format
  * didn't store step configuration.
  */
-export function buildLegacyParadigmConfigs(config: LegacyAwareConfig): ParadigmConfigs {
+function buildLegacyParadigmConfigs(config: LegacyAwareConfig): ParadigmConfigs {
   const pos = config.filters?.partOfSpeech;
   if (!pos || pos === 'all') return {};
 
@@ -80,10 +80,17 @@ export function buildLegacyParadigmConfigs(config: LegacyAwareConfig): ParadigmC
 
   const paradigmConfig: ParadigmConfig = {
     enabled: true,
-    steps: [...PARADIGM_STEPS[paradigm]],
+    steps: [...PARADIGMS[paradigm].defaultSteps],
     filters: restFilters as Omit<GeneratorFilters, 'partOfSpeech'>,
     formSelection: config.formSelection,
   };
 
   return { [paradigm]: paradigmConfig };
+}
+
+export function effectiveParadigmConfigs<T extends Record<string, unknown>>(
+  configs: T | undefined, generatorConfig: LegacyAwareConfig | undefined
+): T | ParadigmConfigs {
+  if (configs && Object.keys(configs).length) return configs;
+  return generatorConfig ? buildLegacyParadigmConfigs(generatorConfig) : {};
 }

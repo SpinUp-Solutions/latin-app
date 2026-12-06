@@ -22,11 +22,11 @@ export const GeneratedUniqueWordCountField: React.FC<GeneratedUniqueWordCountFie
     max={count === 'all' ? MAX_GENERATED_WORD_COUNT : count}
     disabled={count === 'all'}
     allowEmpty
-    placeholder="A different word for each question"
+    placeholder="One form per word"
     description={
       count === 'all'
-        ? 'Set a number of questions to limit how many different words are used.'
-        : 'Optional. Use only this many different words and repeat them with different forms until the question count is reached. Leave blank to use a different word for each question.'
+        ? 'Set a numeric word-form count to limit how many different words are used.'
+        : 'Choose how many different words to use. Each can appear again in a different form. Leave blank to draw a fresh word each time.'
     }
     onCommit={onChange}
   />

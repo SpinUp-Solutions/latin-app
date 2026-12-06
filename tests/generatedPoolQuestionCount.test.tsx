@@ -1,4 +1,7 @@
 import React from 'react';
+import type { ResolvedGeneratedItem } from '@/src/lib/tests/generated-exercises';
+import { createGeneratedFormIdentificationItems } from '@/src/lib/tests/generated-exercises';
+import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises';
 import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MAX_GENERATED_WORD_COUNT } from '@/src/config/generatedExerciseLimits';
@@ -13,7 +16,7 @@ afterEach(() => {
 const mockUpdateContent = jest.fn();
 const mockTranslationUpdateConfig = jest.fn();
 const mockFormUpdateConfig = jest.fn();
-let mockFormPreview: { words: ExerciseWordResponse[] } | undefined;
+let mockFormPreview: { words: ExerciseWordResponse[]; items: ResolvedGeneratedItem[] } | undefined;
 let mockCount: number | 'all' = 5;
 let mockUniqueWordCount: number | null = null;
 let mockEditingContent: Record<string, unknown>;
@@ -129,7 +132,7 @@ jest.mock('@/src/components/ui/admin/vocabulary/WordFiltersPanel', () => ({
   WordFiltersPanel: () => null,
 }));
 
-jest.mock('@/src/utils/exercises/formIdentificationConfiguration', () => ({
+jest.mock('@/src/lib/morphology/configuration', () => ({
   getGeneratedFormIdentificationConfigurationMessages: () => [],
 }));
 
@@ -177,7 +180,7 @@ describe.each([
   it('lets an admin choose a numeric count or every eligible pool word', () => {
     render(<Editor />);
 
-    const countInput = screen.getByLabelText('Number of Questions');
+    const countInput = screen.getByLabelText(exercise.type === 'generated-translation' ? 'Number of Questions' : 'Number of Word Forms');
     expect(countInput).toHaveValue(5);
 
     fireEvent.change(countInput, { target: { value: '10' } });
@@ -287,7 +290,7 @@ describe('saved pool count compatibility', () => {
     mockCount = 'all';
     mockFormUpdateConfig.mockClear();
     render(<GeneratedFormIdentificationEditor />);
-    const countInput = screen.getByLabelText('Number of Questions');
+    const countInput = screen.getByLabelText('Number of Word Forms');
     expect(countInput).toBeEnabled();
     expect(countInput).toHaveValue(null);
     fireEvent.blur(countInput);
@@ -302,7 +305,7 @@ describe('saved pool count compatibility', () => {
     mockCount = 30;
     mockFormUpdateConfig.mockClear();
     render(<GeneratedFormIdentificationEditor />);
-    const countInput = screen.getByLabelText('Number of Questions');
+    const countInput = screen.getByLabelText('Number of Word Forms');
     fireEvent.change(countInput, { target: { value } });
     fireEvent.blur(countInput);
     expect(mockFormUpdateConfig).not.toHaveBeenCalled();
@@ -314,7 +317,7 @@ describe('saved pool count compatibility', () => {
     mockCount = 5;
     mockFormUpdateConfig.mockClear();
     render(<GeneratedFormIdentificationEditor />);
-    const countInput = screen.getByLabelText('Number of Questions');
+    const countInput = screen.getByLabelText('Number of Word Forms');
     fireEvent.change(countInput, { target: { value: '500' } });
     fireEvent.blur(countInput);
     expect(mockFormUpdateConfig).toHaveBeenLastCalledWith({ count: 500 });
@@ -340,8 +343,7 @@ it('previews one required indeclinable reading and the optional case reading', (
       paradigmConfigs: { 'noun-declension': { steps: ['declension', 'case', 'number', 'gender'] } },
     },
   };
-  mockFormPreview = {
-    words: [
+  const words: ExerciseWordResponse[] = [
       {
         id: 'fas',
         root_word: 'fās',
@@ -353,9 +355,9 @@ it('previews one required indeclinable reading and the optional case reading', (
         form_path: { case: 'nominative', number: 'singular' },
         optional_form_paths: [{ case: 'accusative', number: 'singular' }],
       },
-    ],
-  };
+    ];
+  mockFormPreview = { words, items: createGeneratedFormIdentificationItems(mockEditingContent as unknown as GeneratedFormIdentificationExercise, words) };
   render(<GeneratedFormIdentificationEditor />);
-  expect(screen.getByText('Answer:').parentElement).toHaveTextContent(/^Answer: indeclinable,n$/);
-  expect(screen.getByText('Optional:').parentElement).toHaveTextContent(/^Optional: indeclinable,acc,s,n$/);
+  expect(screen.getByText('Answer:').parentElement).toHaveTextContent(/^Answer: indeclinable,n or indeclinable,nom,s,n$/);
+  expect(screen.getByText('Optional:').parentElement).toHaveTextContent(/^Optional: indeclinable,acc,s,n/);
 });

@@ -6,8 +6,7 @@ import { buildEmptyWord } from '@/src/utils/vocabulary-defaults';
 import { E2E_IDS, E2E_USERS, getE2EAdmin, seedAcceptanceData } from './fixtures/seed';
 import { signIn, submitCurrentTest } from './fixtures/journeys';
 
-test('submitted review credits an alternate noun reading and exports the result', async ({ page }, testInfo) => {
-  test.slow();
+async function seedMorphologyReviewTest() {
   await seedAcceptanceData();
   const { db } = getE2EAdmin();
   const cases = ['nominative.singular', 'accusative.singular'];
@@ -74,6 +73,11 @@ test('submitted review credits an alternate noun reading and exports the result'
     .collection(TEST_VERSIONS_COLLECTION)
     .doc(E2E_IDS.scoreVersion)
     .update({ pages, ...getTestVersionSummaryFields(pages) });
+}
+
+test('submitted review credits an alternate noun reading and exports the result', async ({ page }, testInfo) => {
+  test.slow();
+  await seedMorphologyReviewTest();
   await signIn(page, E2E_USERS.scoreOnly);
   await page.goto('/test/' + E2E_IDS.scoreTest);
   const starting = page.waitForResponse(r => r.url().endsWith('/api/test-attempts/start'));
@@ -119,4 +123,16 @@ test('submitted review credits an alternate noun reading and exports the result'
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export PDF' }).click();
   await (await download).saveAs(testInfo.outputPath('review.pdf'));
+});
+
+test('teacher preview shows selected grammatical alternatives for one required reading', async ({ page }) => {
+  await seedMorphologyReviewTest();
+  await signIn(page, E2E_USERS.admin, '/admin');
+  await page.goto(`/admin/tests/edit/${E2E_IDS.scoreTest}/versions/${E2E_IDS.scoreVersion}/edit`);
+  await page.getByRole('button', { name: 'Edit Single field', exact: true }).click();
+  await expect(page.getByText(/Separate the fields of one reading with commas/)).toBeVisible();
+  await page.getByRole('button', { name: /Preview Sample Items/ }).click();
+  await expect(page.getByText(/1 reading required/)).toBeVisible();
+  const answer = page.getByText('Answer:', { exact: true }).locator('..');
+  for (const reading of ['indeclinable', 'nom,s', 'acc,s']) await expect(answer).toContainText(reading);
 });

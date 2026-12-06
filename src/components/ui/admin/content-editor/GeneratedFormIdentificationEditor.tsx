@@ -12,15 +12,8 @@ import { AudioUploadSection } from './AudioUploadSection';
 import { WordSourceSection } from './WordSourceSection';
 import { MultiParadigmConfigSection } from './MultiParadigmConfigSection';
 import { useFormIdentificationEditor } from '@/src/hooks/useFormIdentificationEditor';
-import {
-  extractStepValue,
-  extractStepValuesFromPaths,
-  getAcceptedAnswersForStep,
-  formatSingleFieldReadings,
-} from '@/src/utils/exercises/formIdentificationHelpers';
-import { getExerciseDisplayForm, hasSelectedForm } from '@/src/utils/exercises/formSelection';
-import { getGeneratedFormIdentificationConfigurationMessages } from '@/src/utils/exercises/formIdentificationConfiguration';
-import { prepareGeneratedFormIdentificationWord } from '@/src/utils/exercises/formIdentificationPreparation';
+import { MorphologyPreview } from './MorphologyPreview';
+import { getGeneratedFormIdentificationConfigurationMessages } from '@/src/lib/morphology/configuration';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { GeneratedVocabularyFilters } from './GeneratedVocabularyFilters';
 import { GeneratedPoolSourceFields } from './GeneratedPoolSourceFields';
@@ -73,6 +66,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
       poolId={editor.config.poolId}
       count={editor.config.count}
       questionCountId="form-identification-question-count"
+      countLabel="Number of Word Forms"
       onPoolChange={poolId => editor.updateConfig({ poolId })}
       onCountChange={count => editor.updateConfig({ count })}>
       <GeneratedUniqueWordCountField
@@ -108,7 +102,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
             </div>
             <p className="text-xs text-gray-500">
               {isSingleField
-                ? 'Students answer all steps in one field, separated by semicolons'
+                ? 'Separate the fields of one reading with commas (for example, nom, sg). Separate complete readings with semicolons.'
                 : 'Students answer one step at a time'}
             </p>
           </div>
@@ -254,76 +248,11 @@ const GeneratedFormIdentificationEditorView: React.FC<{
         previewData={editor.previewData}
         idleLabel={`Preview Sample Items${editor.config.count !== 'all' ? ` (${editor.config.count})` : ''}`}
         onPreview={() => editor.setIsPreviewOpen(true)}
-        renderItems={previewWords =>
-          previewWords.map((word, index) => {
-            const prepared = prepareGeneratedFormIdentificationWord(editingContent, word);
-            const wordSteps = prepared?.steps ?? [];
-
-            const optionalAnswersDisplay =
-              isSingleField && prepared && formatSingleFieldReadings(wordSteps, prepared.optional);
-
-            const displayWord = getExerciseDisplayForm(word);
-
-            return (
-              <Card key={index}>
-                <CardContent className="p-3 space-y-1">
-                  <div className="font-medium">{displayWord}</div>
-                  {hasSelectedForm(word) && word.selected_form !== word.root_word && (
-                    <div className="text-xs text-gray-500">Root: {word.dictionary_entry || word.root_word}</div>
-                  )}
-                  <div className="text-sm space-y-0.5">
-                    {isSingleField ? (
-                      <>
-                        <div className="text-gray-600">
-                          <strong>Answer:</strong> {prepared && formatSingleFieldReadings(wordSteps, prepared.primary)}
-                        </div>
-                        {optionalAnswersDisplay && (
-                          <div className="text-gray-500 text-xs">
-                            <strong>Optional:</strong> {optionalAnswersDisplay}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      wordSteps.map(step => {
-                        const uniquePrimaryValues = extractStepValuesFromPaths(prepared?.primary ?? [], step);
-                        const uniqueOptionalValues = extractStepValuesFromPaths(prepared?.optional ?? [], step).filter(
-                          value => !uniquePrimaryValues.includes(value)
-                        );
-
-                        const displayValue =
-                          uniquePrimaryValues.length > 0
-                            ? uniquePrimaryValues.join(' OR ')
-                            : extractStepValue(word, step);
-
-                        if (!displayValue) return null;
-
-                        const answers = getAcceptedAnswersForStep(
-                          step,
-                          uniquePrimaryValues.length > 0 ? uniquePrimaryValues[0] : displayValue
-                        ).filter(answer => answer !== displayValue);
-
-                        return (
-                          <div key={step} className="text-gray-600">
-                            <strong className="capitalize">{step.replace(/_/g, ' ')}:</strong> {displayValue}{' '}
-                            {answers.length > 0 && `(or ${answers.join(', ')})`}
-                            {uniqueOptionalValues.length > 0 && (
-                              <span className="text-gray-400 text-xs ml-1">
-                                [optional: {uniqueOptionalValues.join(' OR ')}]
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })
-        }
+        renderItems={() => <MorphologyPreview items={editor.previewData?.items ?? []} />}
       />
 
       <GeneratedExerciseSummary
+        countLabel="Number of Word Forms"
         collection={editor.config.collection}
         count={editor.config.count}
         uniqueWordCount={getAppliedUniqueWordCount(editor.config)}

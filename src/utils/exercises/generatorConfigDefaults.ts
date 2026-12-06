@@ -1,5 +1,5 @@
 import type { PartOfSpeech } from '@/shared/types/vocabulary/schemas/enums';
-import { PARADIGM_RELEVANT_FILTERS } from '@/src/config/paradigmDefinitions';
+import { PARADIGMS } from '@/src/config/paradigmDefinitions';
 import type { GeneratorConfigBase, GeneratorFilters } from '@/src/types/exercises/base';
 import type { FormParadigm } from '@/src/types/exercises/paradigm';
 
@@ -38,7 +38,7 @@ export const getActiveParadigmFilterKeys = (
   filters?: Omit<GeneratorFilters, 'partOfSpeech'>
 ): PosFilterKey[] => {
   if (!filters) return [];
-  return PARADIGM_RELEVANT_FILTERS[paradigm].filter(key => isActivePosFilterValue(key, filters[key]));
+  return PARADIGMS[paradigm].filters.filter(key => isActivePosFilterValue(key, filters[key]));
 };
 
 export const getActivePosFilterKeys = (

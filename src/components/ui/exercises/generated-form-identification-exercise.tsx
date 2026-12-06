@@ -1,5 +1,6 @@
 'use client';
 
+import { morphologyResponseFormat } from '@/src/lib/morphology/response-format';
 import React, { useState } from 'react';
 import { GeneratedFormIdentificationExercise } from '@/src/types/exercises/generated-form-identification';
 import { useExerciseFeedback } from '@/src/hooks/useExerciseFeedback';
@@ -22,8 +23,7 @@ import {
   validateGeneratedFormIdentificationExercise,
   validateSingleFieldFormIdentificationExercise,
   validateMultiAnswerStep,
-  validatePartialMultiAnswerPaths,
-} from '@/src/utils/exercises/generatedFormIdentificationExercise';
+} from '@/src/lib/morphology/scoring';
 import { normalizeAnswer } from '@/src/utils/exercises/helpers';
 import { formatLabel } from '@/src/utils/label-formatter';
 import type {
@@ -81,9 +81,9 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   const [wordAnswers, setWordAnswers] = useState<Record<string, Record<string, string>>>({});
   const [multiAnswerSlots, setMultiAnswerSlots] = useState<Record<string, string[][]>>({});
 
-  const isSingleField = exercise.data.mode === 'single-field';
-  const requireAllPrimaryAnswers = exercise.data.requireAllPrimaryAnswers ?? false;
-  const isMultiAnswerMode = !isSingleField && requireAllPrimaryAnswers;
+  const format = morphologyResponseFormat(exercise.data);
+  const isSingleField = format === 'single-field';
+  const isMultiAnswerMode = format === 'all-readings';
 
   // A word's earlier correct answers narrow which forms its later steps accept.
   const itemAt = (index: number) => {
@@ -186,17 +186,12 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       ).isCorrect;
     } else if (isMultiAnswerMode) {
       const item = currentItem as MultiAnswerFormIdentificationItem;
-      const validation = validateMultiAnswerStep(userAnswer, item);
-      if (validation.isCorrect) {
-        const slots = [...(multiAnswerSlots[item.wordId] || [])];
-        slots[item.stepIndex] = validation.answerSlots;
-        correct = validatePartialMultiAnswerPaths(
-          slots,
-          item.steps.slice(0, item.stepIndex + 1),
-          item.primaryFormPaths,
-          item.readingAlternatives
-        ).isCorrect;
-        if (correct) setMultiAnswerSlots(previous => ({ ...previous, [item.wordId]: slots }));
+      const previousSlots = multiAnswerSlots[item.wordId] ?? [];
+      const validation = validateMultiAnswerStep(userAnswer, item, previousSlots.slice(0, item.stepIndex));
+      correct = validation.isCorrect;
+      if (correct) {
+        const slots = [...previousSlots.slice(0, item.stepIndex), validation.answerSlots];
+        setMultiAnswerSlots(previous => ({ ...previous, [item.wordId]: slots }));
       }
     } else {
       const item = currentItem as FormIdentificationItem;

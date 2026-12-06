@@ -5,12 +5,11 @@ import { updateEditingContent } from '@/src/store/slices/lessonEditorSlice';
 import { useAvailableParadigms } from '@/src/hooks/useAvailableParadigms';
 import { useGeneratedExercisePreview } from '@/src/hooks/useGeneratedExercisePreview';
 import { ensureGeneratorConfig, DEFAULT_POS_FILTERS } from '@/src/utils/exercises/generatorConfigDefaults';
-import { PARADIGM_STEPS, PARADIGM_TABLE_TYPE, PARADIGM_RELEVANT_FILTERS } from '@/src/config/paradigmDefinitions';
-import { getParadigmPOS } from '@/src/utils/paradigm';
+import { PARADIGMS } from '@/src/config/paradigmDefinitions';
 import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises/generated-form-identification';
 import type { FormParadigm, ParadigmConfig, ParadigmConfigs } from '@/src/types/exercises/paradigm';
 import type { GeneratorFilters } from '@/src/types/exercises/base';
-import { buildLegacyParadigmConfigs } from '@/src/utils/exercises/legacyExerciseCompat';
+import { effectiveParadigmConfigs } from '@/src/utils/exercises/legacyExerciseCompat';
 
 export function useFormIdentificationEditor(editingContent: GeneratedFormIdentificationExercise) {
   const dispatch = useAppDispatch();
@@ -18,12 +17,7 @@ export function useFormIdentificationEditor(editingContent: GeneratedFormIdentif
   const rawConfig = editingContent.data?.generatorConfig;
   const config = useMemo(() => ensureGeneratorConfig(rawConfig), [rawConfig]);
   const paradigmConfigs = useMemo(
-    () =>
-      editingContent.data.paradigmConfigs && Object.keys(editingContent.data.paradigmConfigs).length > 0
-        ? editingContent.data.paradigmConfigs
-        : buildLegacyParadigmConfigs(
-            editingContent.data.generatorConfig as Parameters<typeof buildLegacyParadigmConfigs>[0]
-          ),
+    () => effectiveParadigmConfigs(editingContent.data.paradigmConfigs, editingContent.data.generatorConfig),
     [editingContent.data.paradigmConfigs, editingContent.data.generatorConfig]
   );
 
@@ -49,7 +43,7 @@ export function useFormIdentificationEditor(editingContent: GeneratedFormIdentif
     if (!activeParadigm) {
       return { partOfSpeech: 'all' };
     }
-    const pos = getParadigmPOS(activeParadigm);
+    const pos = PARADIGMS[activeParadigm].pos;
     return {
       partOfSpeech: pos,
       ...paradigmConfigs[activeParadigm]?.filters,
@@ -110,8 +104,8 @@ export function useFormIdentificationEditor(editingContent: GeneratedFormIdentif
 
   const handleUpdateParadigmConfig = useCallback(
     (paradigm: FormParadigm, updates: Partial<ParadigmConfig>) => {
-      const tableType = PARADIGM_TABLE_TYPE[paradigm];
-      const defaultSteps = PARADIGM_STEPS[paradigm];
+      const tableType = PARADIGMS[paradigm].tableType;
+      const defaultSteps = PARADIGMS[paradigm].defaultSteps;
 
       const nextContent = produce(editingContent, draft => {
         if (!draft.data.paradigmConfigs || Object.keys(draft.data.paradigmConfigs).length === 0) {
@@ -159,7 +153,7 @@ export function useFormIdentificationEditor(editingContent: GeneratedFormIdentif
 
         for (const paradigm of Object.keys(draft.data.paradigmConfigs) as FormParadigm[]) {
           const paradigmConfig = draft.data.paradigmConfigs[paradigm];
-          const relevantFilters = PARADIGM_RELEVANT_FILTERS[paradigm];
+          const relevantFilters = PARADIGMS[paradigm]?.filters;
           if (!paradigmConfig || !relevantFilters) continue;
           const nextFilters = { ...paradigmConfig.filters };
           let changed = false;
@@ -224,8 +218,8 @@ export function useFormIdentificationEditor(editingContent: GeneratedFormIdentif
     const updatedConfigs: ParadigmConfigs = { ...currentConfigs };
 
     newParadigms.forEach(paradigm => {
-      const tableType = PARADIGM_TABLE_TYPE[paradigm];
-      const defaultSteps = PARADIGM_STEPS[paradigm];
+      const tableType = PARADIGMS[paradigm].tableType;
+      const defaultSteps = PARADIGMS[paradigm].defaultSteps;
       updatedConfigs[paradigm] = {
         enabled: shouldAutoEnable && paradigm === soleParadigm,
         filters: { ...DEFAULT_POS_FILTERS },
@@ -241,7 +235,7 @@ export function useFormIdentificationEditor(editingContent: GeneratedFormIdentif
           enabled: true,
           filters: existing.filters ?? { ...DEFAULT_POS_FILTERS },
           formSelection: existing.formSelection,
-          steps: existing.steps ?? PARADIGM_STEPS[soleParadigm],
+          steps: existing.steps ?? PARADIGMS[soleParadigm].defaultSteps,
         };
       }
     }

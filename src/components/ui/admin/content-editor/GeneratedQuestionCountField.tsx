@@ -7,25 +7,31 @@ import { GeneratedIntegerField } from './GeneratedIntegerField';
 
 interface GeneratedQuestionCountFieldProps {
   id: string;
+  label?: string;
   count: number | 'all';
   onChange: (count: number | 'all') => void;
 }
 
-export const GeneratedQuestionCountField: React.FC<GeneratedQuestionCountFieldProps> = ({ id, count, onChange }) => {
+export const GeneratedQuestionCountField: React.FC<GeneratedQuestionCountFieldProps> = ({
+  id,
+  count,
+  onChange,
+  label = 'Number of Questions',
+}) => {
   const useAllWords = count === 'all';
 
   return (
     <div className="space-y-2">
       <GeneratedIntegerField
         id={id}
-        label="Number of Questions"
+        label={label}
         value={typeof count === 'number' ? count : null}
         max={MAX_GENERATED_WORD_COUNT}
-        placeholder={useAllWords ? 'Every eligible word in the pool' : 'Number of questions'}
+        placeholder={useAllWords ? 'Every eligible word in the pool' : label}
         description={
           useAllWords
-            ? 'Every word in this pool with a valid selected form becomes a question. Enter a number to use only that many.'
-            : 'Choose how many words to use from this pool. Words without valid selected forms are skipped; fewer questions appear only when there are not enough eligible words.'
+            ? 'Use every eligible word in the pool, or enter a number to limit the selection.'
+            : 'Choose how many words to draw from the pool. Words without a usable selected form are skipped.'
         }
         onCommit={value => {
           if (value !== null) onChange(value);
