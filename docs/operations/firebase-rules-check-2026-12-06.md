@@ -2,7 +2,7 @@
 
 **Hold the Firestore upload until profile edits work for accounts whose user document has no `role` field.** A signed-in owner can change their name under the previous production rules. The same update under the repository rules returns `permission-denied`. The Storage file matches the active production Storage release byte for byte.
 
-The review covers the files selected by `firebase.json` at `17683067`. The `production` branch at `cc4f0a6b` had the same source tree. Release comparisons used read-only requests. All test writes used local Firebase emulators and synthetic accounts. The default CLI alias selects development, so an upload decision should name the intended project. [Project aliases](../../.firebaserc)
+The review covers the files selected by `firebase.json` at `17683067`. The `production` branch at `cc4f0a6b` had the same source tree. Release comparisons used read-only requests. The initial checks used local Firebase emulators and synthetic accounts. The follow-up below used live development services. The default CLI alias selects development, so an upload decision should name the intended project. [Project aliases](../../.firebaserc)
 
 ## What breaks on the profile page
 
@@ -27,7 +27,7 @@ For existing accounts, a trusted administrator can also verify the intended role
 
 The username check reads whole user documents, and the rules also permit public reads of lesson documents, including unpublished ones. The final Firestore wildcard grants reads and writes to collections outside its exclusion list. Prefer an explicit allowlist for the browser operations above and a limited username-availability endpoint before restricting profile reads. [Firestore rules](../../firestore.rules)
 
-## Verification
+## Emulator verification on 6 December
 
 - **Chromium, using the candidate rules.** A new student registered and reached the dashboard. A seeded admin saved a profile edit and saw it after reload with the admin role preserved. A student signed in, uploaded a PNG and received a feedback reference. The submitted Firestore report and copied image bytes matched the submission, and the draft upload was removed.
 - **Legacy account in Chromium.** Sign-in succeeded and the profile page displayed Student. Saving valid profile details showed the error quoted above. A before-and-after emulator read confirmed that the document stayed unchanged.
@@ -35,3 +35,17 @@ The username check reads whole user documents, and the rules also permit public 
 - `npm run test:storage-rules` passed, including allowed owner uploads, forbidden operations, media limits and the server attachment test.
 
 The review covers the repository web client. Older cached builds, external clients, production IAM and signed URL generation were outside the browser checks. The account compatibility issue is independent of those limits.
+
+## Live development QA on 7 December
+
+At 10:38 UTC, Firebase released the checked-in Firestore and Storage rules to `latin-app-dev`. Firestore received a new ruleset. Storage reused its existing ruleset. After QA, both active releases matched the repository files byte for byte.
+
+Chromium ran the repository web app on localhost against live dev Authentication, Firestore and Storage. One temporary student account exercised both profile shapes.
+
+- **Registration and dashboard passed.** The app created a student profile, signed in successfully on a fresh browser session and received HTTP 200 from the authenticated dashboard endpoint.
+- **An ordinary profile save passed.** The owner changed their last name and saw it after reload. A server read confirmed the saved value.
+- **Feedback with a PNG passed.** The upload reached Ready. Submission returned HTTP 201 and a reference. The submitted file matched the original bytes and the draft upload was removed.
+- **The legacy profile save failed.** After removing only the temporary profile’s role using the Admin SDK, the owner signed in again. The form displayed Student and rejected a valid save. A server read confirmed the document was unchanged, and the client SDK returned `permission-denied` on an owner name edit. The previous dev rules already used the same role check.
+- **The four newly restricted collections denied direct reads.** With the same student credentials, the SDK could read the owner’s profile. A read of a synthetic document ID in each of the four newly restricted vocabulary collections returned `permission-denied`.
+
+Cleanup verified removal of the temporary Auth account, profile, feedback report, activity entry and active Storage objects. The checked-in rules remain active in dev. **Hold production Firestore rollout until the missing-role case passes.**
