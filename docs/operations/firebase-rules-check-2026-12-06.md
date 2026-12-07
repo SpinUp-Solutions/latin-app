@@ -1,6 +1,10 @@
 # Firebase rules upload check · 6 December 2026
 
-**Hold the Firestore upload until profile edits work for accounts whose user document has no `role` field.** A signed-in owner can change their name under the previous production rules. The same update under the repository rules returns `permission-denied`. The Storage file matches the active production Storage release byte for byte.
+**Retest on 7 December.** The revised Firestore rule is active in development. A legacy owner saved and reloaded a profile, all three editors uploaded and opened audio, and standalone mock creation reached its saved detail page. The application fixes were tested in a local production build connected to live dev Firebase. Production deployment is pending.
+
+## Initial upload decision
+
+At the start of the review, the candidate rejected profile edits for accounts whose user document lacked `role`. The Storage file matched the active production Storage release byte for byte.
 
 The review covers the files selected by `firebase.json` at `17683067`. The `production` branch at `cc4f0a6b` had the same source tree. Release comparisons used read-only requests. The initial checks used local Firebase emulators and synthetic accounts. The follow-up below used live development services. The default CLI alias selects development, so an upload decision should name the intended project. [Project aliases](../../.firebaserc)
 
@@ -48,7 +52,7 @@ Chromium ran the repository web app on localhost against live dev Authentication
 - **The legacy profile save failed.** After removing only the temporary profile’s role using the Admin SDK, the owner signed in again. The form displayed Student and rejected a valid save. A server read confirmed the document was unchanged, and the client SDK returned `permission-denied` on an owner name edit. The previous dev rules already used the same role check.
 - **The four newly restricted collections denied direct reads.** With the same student credentials, the SDK could read the owner’s profile. A read of a synthetic document ID in each of the four newly restricted vocabulary collections returned `permission-denied`.
 
-Cleanup verified removal of the temporary Auth account, profile, feedback report, activity entry and active Storage objects. The checked-in rules remain active in dev. **Hold production Firestore rollout until the missing-role case passes.**
+Cleanup verified removal of the temporary Auth account, profile, feedback report, activity entry and active Storage objects. At this point the missing-role failure blocked the Firestore rollout.
 
 ## Expanded workflow QA on 7 December
 
@@ -71,3 +75,12 @@ Cleanup verified removal of the temporary Auth account, profile, feedback report
 All **27 existing Chromium acceptance tests** passed on local emulators. They add coverage for retakes, progression gates, section locking, admin mock assignment, feedback review and vocabulary editing. The additional standalone-mock navigation check above reproduced a gap in that suite. Hosted frontend configuration, live AI generation, every exercise type and shared publication/reordering were outside the live dev pass.
 
 The temporary accounts, lesson, audio, practice category, student attempts, result reviews, summaries and progress were cleaned up. The unplaced QA test and the archived QA mock remain in dev with their versions. Neither is available to students.
+
+## Fixes and live dev retest
+
+- **Legacy profiles.** The Firestore update rule permits owners to change profile fields while keeping the role field immutable, including when it is absent. The web client displays a missing role as Student and preserves the profile’s other fields. A temporary owner changed their name, reloaded and saw the saved value. Firestore still had no role field on that document.
+- **Assessment uploads.** The normal and mock editors now use the edited version’s ID for audio storage. Each new assessment recording gets a distinct object, and removing it from the version detaches its reference so existing attempts can keep playing their audio. Live dev returned the original WAV bytes for each upload.
+- **Audio filenames.** Clicking the uploaded filename in the lesson, normal test and mock editors opened a fresh signed URL in a separate tab. Chromium loaded the media from the dev bucket. Storage permissions stayed the same.
+- **Mock navigation.** Creation now replaces the create route after the editor finishes saving and clearing its navigation guard. A live dev mock reached its detail page, stayed hidden from students, and reopened after reload with its version and audio intact.
+
+The retest accounts, profiles and QA audio objects were removed. The standalone mock used for the retest was archived. The production project and hosted frontend were outside this deployment.
