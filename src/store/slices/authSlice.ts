@@ -8,7 +8,7 @@ type UserRole = z.infer<typeof UserRoleSchema>;
 export const FirestoreUserDataSchema = z.object({
   uid: z.string(),
   email: z.email(),
-  role: UserRoleSchema,
+  role: UserRoleSchema.default('student'),
   username: z.string().optional().default(''),
   firstName: z.string().optional().default(''),
   lastName: z.string().optional().default(''),
