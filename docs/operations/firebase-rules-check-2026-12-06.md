@@ -49,3 +49,25 @@ Chromium ran the repository web app on localhost against live dev Authentication
 - **The four newly restricted collections denied direct reads.** With the same student credentials, the SDK could read the owner’s profile. A read of a synthetic document ID in each of the four newly restricted vocabulary collections returned `permission-denied`.
 
 Cleanup verified removal of the temporary Auth account, profile, feedback report, activity entry and active Storage objects. The checked-in rules remain active in dev. **Hold production Firestore rollout until the missing-role case passes.**
+
+## Expanded workflow QA on 7 December
+
+**Students could save, resume and submit answers in both a regular test and a mock test. Three admin interactions failed.** Chromium exercised a local production build of the app using live dev Auth, Firestore and Storage. The accounts were synthetic. The student used existing published dev assessments, and the admin created separate unpublished content. The active dev rules still matched the checked-in files.
+
+### Failures observed
+
+1. **Audio uploads in regular and mock test version editors do nothing.** In each editor, open a fill-in-the-blank exercise, select a WAV and click the enabled **Upload** button. The file stays selected. The browser sends zero upload requests and shows no completion. The uploader requires a current lesson ID, and selecting a test version explicitly clears the current lesson. This fails before Firebase sees a request. [Uploader](../../src/components/ui/admin/content-editor/AudioUploadSection.tsx) · [Editor state](../../src/store/slices/lessonEditorSlice.ts)
+2. **The uploaded filename link in the lesson editor returns HTTP 403.** The adjacent Play button played the same file to the end. The link opens the stored object URL directly, while the player requests a signed URL. Use the existing authorized signing path for the link or remove the link and retain playback. [Upload controls](../../src/components/ui/admin/content-editor/AudioUploadSection.tsx) · [Audio playback](../../src/hooks/useAudio.ts)
+3. **Saving a standalone mock leaves the admin on the creation form.** Add a scored exercise and click **Save Test**. The hidden mock and its version persist and can be reopened and edited. The browser stays on `/admin/mock-tests/create`. A separate emulator check confirmed the POST returned 201 before the navigation assertion failed. Regular test creation reached its edit page. The regular editor defers navigation through its post-save callback, while the mock create page pushes the route during the save. [Mock creation](../../src/app/admin/%28shell%29/mock-tests/create/page.tsx) · [Regular test creation](../../src/app/admin/%28shell%29/tests/create/page.tsx)
+
+### Live dev checks that passed
+
+- **Lesson authoring and audio.** In the lesson builder, an admin created a lesson with a text block, uploaded a WAV, saved, reopened and edited the lesson. Firestore contained the expected object path. An authenticated student obtained a signed URL that returned the original WAV bytes. Chromium played the file in the editor. Removing it in the editor deleted the object and saving cleared the lesson reference.
+- **Lesson progress.** The student’s authenticated progress API accepted ten page visits, two exercise completions and the finish action. Firestore recorded the prerequisite lesson as completed and the student could start the next regular test.
+- **Regular test.** The student entered a text answer, saw it after reloading and resuming, acknowledged omissions, and submitted. The in-progress attempt and final review both contained the entered answer. The student opened the result review and downloaded a valid PDF.
+- **Mock test.** The student selected a multiple-choice answer, reloaded, resumed with the choice intact, confirmed the sections and submitted. The final review retained the selection, the score was 1/1, and PDF export succeeded.
+- **Admin assessments and catalogs.** The normal test editor created a test and its scored version. The standalone mock editor created both underlying records. Version edits persisted and survived reload for both. The admin APIs also listed vocabulary words, pools, tests, mocks and the learning path. Practice-category creation, rename, archive and deletion succeeded.
+
+All **27 existing Chromium acceptance tests** passed on local emulators. They add coverage for retakes, progression gates, section locking, admin mock assignment, feedback review and vocabulary editing. The additional standalone-mock navigation check above reproduced a gap in that suite. Hosted frontend configuration, live AI generation, every exercise type and shared publication/reordering were outside the live dev pass.
+
+The temporary accounts, lesson, audio, practice category, student attempts, result reviews, summaries and progress were cleaned up. The unplaced QA test and the archived QA mock remain in dev with their versions. Neither is available to students.
