@@ -6,7 +6,7 @@ import {
   GeneratedExercisePlaybackRequestSchema,
   GeneratedExercisePreviewRequestSchema,
 } from '@/src/lib/tests/generated-preview-schema';
-import { createGeneratedExerciseItems, type GeneratedExercise } from '@/src/lib/tests/generated-exercises';
+import type { GeneratedExercise } from '@/src/lib/tests/generated-exercises';
 import { collectWordsForGeneratedExerciseRequest } from '@/src/lib/tests/generated-word-loader.server';
 import { GeneratedVocabularySourceError } from '@/src/lib/tests/errors';
 import { studentDashboardService } from '@/src/lib/learning-units/student-dashboard-service';
@@ -54,7 +54,7 @@ export async function handleGeneratedExerciseWordsPOST(request: NextRequest, aud
     }
 
     const result = await collectWordsForGeneratedExerciseRequest(adminDb, exercise);
-    const items = createGeneratedExerciseItems(exercise, result.words);
+    const { items } = result;
     // Students get only the questions; admins also see the words and diagnostics behind them.
     if (audience === 'generated') return NextResponse.json({ items });
 

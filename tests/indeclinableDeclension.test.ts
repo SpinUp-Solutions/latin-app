@@ -27,13 +27,13 @@ import {
 } from '@/src/lib/tests/generated-exercises';
 import { sanitizeTestDeliveryState } from '@/src/lib/tests/delivery';
 import { scoreGeneratedFormIdentificationItems } from '@/src/lib/tests/grading';
-import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/utils/exercises/formIdentificationHelpers';
+import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/lib/morphology/answer-spellings';
 import {
   scoreSingleFieldFormIdentificationAnswer,
   validateGeneratedFormIdentificationExercise,
   validateMultiAnswerStep,
   validatePartialMultiAnswerPaths,
-} from '@/src/utils/exercises/generatedFormIdentificationExercise';
+} from '@/src/lib/morphology/scoring';
 import {
   buildIndeclinableAdjectiveDegreesTable,
   buildIndeclinableAdjectivePositiveTable,

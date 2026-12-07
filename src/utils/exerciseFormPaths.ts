@@ -7,7 +7,7 @@ import type {
 } from '@/src/types/api/exercise-word-responses';
 import type { TableType } from '@/src/utils/schema-helpers';
 
-const FINITE_MOODS = new Set(['indicative', 'subjunctive', 'imperative']);
+import { FINITE_MOODS } from '@/src/lib/morphology/verb-forms';
 
 const nonFiniteVerbPath = (
   verbForm: VerbFormPath['verb_form'],

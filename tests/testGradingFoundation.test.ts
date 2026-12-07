@@ -674,7 +674,7 @@ describe('test grading foundation', () => {
     const word = (latin: string, english: string) =>
       ({ id: latin, root_word: latin, selected_form: latin, translation: english }) as ExerciseWordResponse;
 
-    const state = createFrozenTestDeliveryState(version as never, loadWords as never);
+    const state = createFrozenTestDeliveryState(version as never, exercise => resolveGeneratedExerciseItems(exercise, loadWords));
     await Promise.resolve();
     expect([...pending.keys()]).toEqual(['first', 'second']);
     pending.get('second')!([word('duo', 'two')]);

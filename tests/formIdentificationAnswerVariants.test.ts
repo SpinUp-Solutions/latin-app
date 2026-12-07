@@ -1,5 +1,5 @@
-import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/utils/exercises/formIdentificationHelpers';
-import { scoreSingleFieldFormIdentificationAnswer } from '@/src/utils/exercises/generatedFormIdentificationExercise';
+import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/lib/morphology/answer-spellings';
+import { scoreSingleFieldFormIdentificationAnswer } from '@/src/lib/morphology/scoring';
 import { normalizeAnswer } from '@/src/utils/exercises/helpers';
 import type {
   FormIdentificationStep,
@@ -66,28 +66,28 @@ describe('form identification answer spellings', () => {
     }
   );
 
-  it.each(['1st decl.', '1st decl', 'first decl.', '1 decl'])('accepts %j for a numbered noun declension', answer => {
-    const noun = {
-      ...item('declension', '1'),
-      primaryFormPaths: [{ declension: '1', case: 'nominative', number: 'singular' }],
-    };
-    expect(scoreSingleFieldFormIdentificationAnswer(answer, noun).earnedUnits).toBe(1);
+  it.each(['1st decl.', '1st decl', 'first decl.', '1 decl'])('accepts %j for a numbered declension', answer => {
+    expect(earns(answer, 'declension', '1')).toBe(true);
+    expect(getAcceptedAnswersForStep('declension', '1')).toContain('1st decl.');
   });
 
-  it('keeps the abbreviation specific to noun declension cells', () => {
-    const noun = { case: 'nominative', number: 'singular', declension: '3' };
-    expect(getAcceptedAnswersForStep('declension', '3', noun).at(-1)).toBe(getDisplayForm('declension', '3'));
-    for (const [path, expected] of [
-      [noun, 1],
-      [{ ...noun, degree: 'positive' }, 0],
-    ] as const) {
+  it('accepts decl. for both noun and adjective declensions without leaking to other steps', () => {
+    expect(getAcceptedAnswersForStep('declension', '3').at(-1)).toBe(getDisplayForm('declension', '3'));
+    for (const path of [
+      { case: 'nominative', number: 'singular', declension: '3' },
+      { case: 'nominative', number: 'singular', declension: '3', degree: 'positive' },
+    ]) {
       expect(
         scoreSingleFieldFormIdentificationAnswer('3rd decl.', {
           ...item('declension', '3'),
           primaryFormPaths: [path],
         }).earnedUnits
-      ).toBe(expected);
+      ).toBe(1);
     }
+    expect(earns('3rd decl.', 'declension', '3-istem')).toBe(true);
+    expect(earns('1-2 decl.', 'declension', '1-2')).toBe(true);
+    expect(earns('1st and 2nd decl.', 'declension', '1-2')).toBe(true);
+    expect(earns('2-1-2 decl.', 'declension', '1-2')).toBe(true);
     expect(earns('3rd decl.', 'conjugation', '3')).toBe(false);
     expect(earns('1st decl.', 'person', 'first')).toBe(false);
   });

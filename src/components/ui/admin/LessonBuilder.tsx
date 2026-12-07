@@ -34,7 +34,7 @@ import { useClipboard, ClipboardPanel } from '../core/clipboard';
 import {
   formatFormIdentificationConfigurationIssue,
   getGeneratedFormIdentificationConfigurationIssues,
-} from '@/src/utils/exercises/formIdentificationConfiguration';
+} from '@/src/lib/morphology/configuration';
 
 interface LessonBuilderProps {
   initialLesson?: Lesson;

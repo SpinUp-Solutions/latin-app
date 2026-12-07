@@ -47,7 +47,7 @@ const nounDoc = (id: string, extras: Record<string, unknown> = {}): FakeDocument
     translation: 'girl',
     random_index: 0.5,
     sort_key: id,
-    declension_table: { singular: { nominative: [id] } },
+    declension_table: { nominative: { singular: [id] } },
     ...extras,
   },
 });
@@ -95,7 +95,7 @@ describe('generated exercise word replenishment', () => {
       ...Array.from({ length: 12 }, (_, index) => nounDoc(`noun-${index}`)),
     ];
     const db = createFakeGeneratedWordDb({ words });
-    const formSelection = { tableType: 'declension' as const, selectedCellPaths: ['singular.nominative'] };
+    const formSelection = { tableType: 'declension' as const, selectedCellPaths: ['nominative.singular'] };
     const result = await collectGeneratedExerciseWords({
       db: db as never,
       collection: 'vocabulary_words_v5',
@@ -436,7 +436,7 @@ describe('generated exercise word replenishment', () => {
         translation: 'I',
         random_index: 0.2,
         sort_key: 'ego',
-        declension_table: { singular: { nominative: ['ego'] } },
+        declension_table: { nominative: { singular: ['ego'] } },
       },
     };
     const is: FakeDocument = {
@@ -449,7 +449,7 @@ describe('generated exercise word replenishment', () => {
         translation: 'he',
         random_index: 0.3,
         sort_key: 'is',
-        declension_table: { masculine: { singular: { nominative: ['is'] } } },
+        declension_table: { nominative: { masculine: { singular: ['is'] } } },
       },
     };
     expect(
@@ -472,7 +472,7 @@ describe('generated exercise word replenishment', () => {
           enabled: true,
           filters: {},
           steps: ['case', 'number'],
-          formSelection: { tableType: 'pronoun-declension', selectedCellPaths: ['singular.nominative'] },
+          formSelection: { tableType: 'pronoun-declension', selectedCellPaths: ['nominative.singular'] },
         },
         'pronoun-gendered': {
           enabled: true,
@@ -480,7 +480,7 @@ describe('generated exercise word replenishment', () => {
           steps: ['case', 'number'],
           formSelection: {
             tableType: 'pronoun-adjective-declension',
-            selectedCellPaths: ['masculine.singular.nominative'],
+            selectedCellPaths: ['nominative.masculine.singular'],
           },
         },
       },
@@ -497,7 +497,7 @@ describe('generated exercise word replenishment', () => {
           filters: { pronounType: 'personal', pronounPerson: '1st,2nd' },
           tableType: 'pronoun-declension',
           steps: ['case', 'number'],
-          formSelection: { tableType: 'pronoun-declension', selectedCellPaths: ['singular.nominative'] },
+          formSelection: { tableType: 'pronoun-declension', selectedCellPaths: ['nominative.singular'] },
         },
         {
           id: 'pronoun-gendered',
@@ -508,7 +508,7 @@ describe('generated exercise word replenishment', () => {
           steps: ['case', 'number'],
           formSelection: {
             tableType: 'pronoun-adjective-declension',
-            selectedCellPaths: ['masculine.singular.nominative'],
+            selectedCellPaths: ['nominative.masculine.singular'],
           },
         },
       ],
@@ -517,7 +517,7 @@ describe('generated exercise word replenishment', () => {
       rng: createGeneratedExerciseRng(13),
     });
 
-    expect(result.words.some(word => word.id === 'ego')).toBe(true);
+    expect(result.words.find(word => word.id === 'ego')?.form_path).toMatchObject({ case: 'nominative', number: 'singular' });
   });
 
   it('drops translation candidates missing a translation or root word', async () => {
@@ -583,7 +583,7 @@ describe('generated exercise word replenishment', () => {
     const db = createFakeGeneratedWordDb({
       words: Array.from({ length: 12 }, (_, index) =>
         nounDoc(`noun-${index}`, {
-          declension_table: { singular: { nominative: [`noun-${index}`] } },
+          declension_table: { nominative: { singular: [`noun-${index}`] } },
         })
       ),
     });
@@ -593,7 +593,7 @@ describe('generated exercise word replenishment', () => {
           enabled: true,
           filters: {},
           steps: ['case', 'number'],
-          formSelection: { tableType: 'declension', selectedCellPaths: ['singular.nominative'] },
+          formSelection: { tableType: 'declension', selectedCellPaths: ['nominative.singular'] },
         },
       },
       4
@@ -624,7 +624,7 @@ describe('generated exercise word replenishment', () => {
           enabled: true,
           filters: { nounDeclension: '1' },
           steps: ['case'],
-          formSelection: { tableType: 'declension', selectedCellPaths: ['singular.nominative'] },
+          formSelection: { tableType: 'declension', selectedCellPaths: ['nominative.singular'] },
         },
       },
       'all'

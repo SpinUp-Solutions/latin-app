@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { auth } from '@/src/services/firebase';
+import { getSignedAudioUrl } from '@/src/services/lessonAudio';
 
 interface UseAudioReturn {
   audioRef: React.RefObject<HTMLAudioElement | null>;
@@ -86,24 +86,8 @@ export function useAudio(
     try {
       let url = signedUrlRef.current;
       if (!url) {
-        const token = await auth.currentUser?.getIdToken();
+        url = await getSignedAudioUrl(audioPath, controller.signal);
         if (!isCurrent()) return;
-        if (!token) throw new Error('Not authenticated');
-
-        const response = await fetch('/api/get-signed-audio-url', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ audioPath }),
-          signal: controller.signal,
-        });
-        if (!isCurrent()) return;
-        if (!response.ok) throw new Error('Failed to fetch signed URL');
-        const data: unknown = await response.json();
-        if (!isCurrent()) return;
-        if (!data || typeof data !== 'object' || !('signedUrl' in data) || typeof data.signedUrl !== 'string') {
-          throw new Error('Invalid signed audio URL response');
-        }
-        url = data.signedUrl;
         signedUrlRef.current = url;
       }
 

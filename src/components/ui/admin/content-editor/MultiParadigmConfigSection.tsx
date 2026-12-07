@@ -1,3 +1,4 @@
+import { getParadigmCompatibilitySummary } from '@/src/lib/morphology/configuration';
 import { AdminSearchInput } from '@/src/components/admin/shell';
 import React, { useState, useCallback, useEffect } from 'react';
 import { Card, CardContent } from '@/src/components/ui/card';
@@ -18,20 +19,14 @@ import { formatDeclensionShortLabel } from '@/src/utils/schema-helpers';
 import type { FormParadigm, ParadigmConfig, ParadigmConfigs } from '@/src/types/exercises/paradigm';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import { useFormSelectionControls } from '@/src/hooks/useFormSelection';
-import { getParadigmPOS } from '@/src/utils/paradigm';
-import {
-  PARADIGM_AVAILABLE_STEPS,
-  PARADIGM_TABLE_TYPE,
-  PARADIGM_LABELS,
-  PARADIGM_RELEVANT_FILTERS,
-} from '@/src/config/paradigmDefinitions';
+import { PARADIGMS } from '@/src/config/paradigmDefinitions';
 import { AlertTriangle } from 'lucide-react';
 import { SortableStepList } from './SortableStepList';
 import { Alert, AlertDescription, AlertTitle } from '@/src/components/ui/alert';
 import {
   getCompatibilityStepLabels,
   getFormIdentificationCompatibilitySummary,
-} from '@/src/utils/exercises/formIdentificationCompatibility';
+} from '@/src/lib/morphology/compatibility';
 import {
   DEFAULT_POS_FILTERS,
   formatActiveFilterSummary,
@@ -46,8 +41,7 @@ interface MultiParadigmConfigSectionProps {
   onToggleParadigm: (paradigm: FormParadigm, enabled: boolean) => void;
 }
 
-const PRONOUN_PARADIGMS: FormParadigm[] = ['pronoun-personal', 'pronoun-gendered'];
-const NON_PRONOUN_PARADIGMS: FormParadigm[] = ['verb-conjugation', 'noun-declension', 'adjective-declension'];
+
 const NOUN_DECLENSION_OPTIONS = NounDeclensionSchema.options.map(value => ({
   value,
   label: formatDeclensionShortLabel(value),
@@ -59,8 +53,8 @@ const ADJECTIVE_DECLENSION_OPTIONS = AdjectiveDeclensionSchema.options.map(value
 
 const getFormSelectionProps = (paradigm: FormParadigm) =>
   paradigm === 'pronoun-personal'
-    ? { partOfSpeech: getParadigmPOS(paradigm), pronounType: 'personal' as const, pronounPerson: '1st' as const }
-    : { partOfSpeech: getParadigmPOS(paradigm), pronounType: undefined, pronounPerson: undefined };
+    ? { partOfSpeech: PARADIGMS[paradigm].pos, pronounType: 'personal' as const, pronounPerson: '1st' as const }
+    : { partOfSpeech: PARADIGMS[paradigm].pos, pronounType: undefined, pronounPerson: undefined };
 
 const getSkippedSelectionCount = (summary: ReturnType<typeof getFormIdentificationCompatibilitySummary> | null) =>
   summary ? summary.skipped.length + summary.unknownPaths.length : 0;
@@ -120,10 +114,10 @@ export const MultiParadigmConfigSection: React.FC<MultiParadigmConfigSectionProp
     return null;
   }
 
-  const availableSteps = PARADIGM_AVAILABLE_STEPS[activeParadigm];
+  const availableSteps = PARADIGMS[activeParadigm].availableSteps;
   const currentSteps = currentConfig?.steps || [];
-  const tableType = PARADIGM_TABLE_TYPE[activeParadigm];
-  const relevantFilters = PARADIGM_RELEVANT_FILTERS[activeParadigm];
+  const tableType = PARADIGMS[activeParadigm].tableType;
+  const relevantFilters = PARADIGMS[activeParadigm].filters;
   const activeFilterKeys = currentConfig?.enabled
     ? getActiveParadigmFilterKeys(activeParadigm, currentConfig.filters)
     : [];
@@ -132,17 +126,10 @@ export const MultiParadigmConfigSection: React.FC<MultiParadigmConfigSectionProp
   const handleClearFilters = () => {
     onUpdateParadigmConfig(activeParadigm, { filters: { ...DEFAULT_POS_FILTERS } });
   };
-  const getCompatibilitySummaryForParadigm = (paradigm: FormParadigm) => {
-    const config = paradigmConfigs[paradigm];
-    if (!config?.enabled || !config.formSelection) return null;
-    return getFormIdentificationCompatibilitySummary(
-      PARADIGM_TABLE_TYPE[paradigm],
-      config.formSelection.selectedCellPaths,
-      config.steps || []
-    );
-  };
+  const getCompatibilitySummaryForParadigm = (paradigm: FormParadigm) =>
+    getParadigmCompatibilitySummary(paradigm, paradigmConfigs[paradigm]);
   const compatibilitySummary = getCompatibilitySummaryForParadigm(activeParadigm);
-  const answerableFormCount = (Object.keys(PARADIGM_TABLE_TYPE) as FormParadigm[]).reduce((total, paradigm) => {
+  const answerableFormCount = (Object.keys(PARADIGMS) as FormParadigm[]).reduce((total, paradigm) => {
     return total + (getCompatibilitySummaryForParadigm(paradigm)?.answerableCount ?? 0);
   }, 0);
   const activeSkippedCount = getSkippedSelectionCount(compatibilitySummary);
@@ -163,8 +150,8 @@ export const MultiParadigmConfigSection: React.FC<MultiParadigmConfigSectionProp
           .values()
       )
     : [];
-  const nonPronounAvailable = availableParadigms.filter(p => NON_PRONOUN_PARADIGMS.includes(p));
-  const pronounAvailable = availableParadigms.filter(p => PRONOUN_PARADIGMS.includes(p));
+  const nonPronounAvailable = availableParadigms.filter(p => PARADIGMS[p].pos !== 'pronoun');
+  const pronounAvailable = availableParadigms.filter(p => PARADIGMS[p].pos === 'pronoun');
 
   const renderParadigmTab = (paradigm: FormParadigm) => {
     const isActive = paradigm === activeParadigm;
@@ -182,7 +169,7 @@ export const MultiParadigmConfigSection: React.FC<MultiParadigmConfigSectionProp
         size="sm"
         onClick={() => setActiveParadigm(paradigm)}
         className="gap-2">
-        <span>{PARADIGM_LABELS[paradigm]}</span>
+        <span>{PARADIGMS[paradigm].label}</span>
         {wordCount !== undefined && (
           <Badge variant={isActive ? 'secondary' : 'outline'} className="text-xs">
             {wordCount}
@@ -340,7 +327,7 @@ export const MultiParadigmConfigSection: React.FC<MultiParadigmConfigSectionProp
 
         <div className="space-y-6">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">Include {PARADIGM_LABELS[activeParadigm]} in this exercise</p>
+            <p className="text-sm font-medium">Include {PARADIGMS[activeParadigm].label} in this exercise</p>
             <Button
               type="button"
               size="sm"

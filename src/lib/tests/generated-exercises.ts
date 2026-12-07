@@ -1,34 +1,21 @@
+import {
+  createGeneratedFormIdentificationItems,
+  type ResolvedFormIdentificationItem,
+} from '@/src/lib/morphology/items';
+export {
+  createGeneratedFormIdentificationItems,
+  narrowFormIdentificationItem,
+  type ResolvedFormIdentificationItem,
+} from '@/src/lib/morphology/items';
 import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
 import type { GeneratedFormIdentificationExercise, GeneratedTranslationExercise } from '@/src/types/exercises';
 import type { GeneratedExercisePreviewRequest } from './generated-preview-schema';
-import type {
-  FormIdentificationItem,
-  MultiAnswerFormIdentificationItem,
-  SingleFieldFormIdentificationItem,
-} from '@/src/types/exercises/schemas/form-identification';
 import { hasSelectedForm, getExerciseDisplayForm } from '@/src/utils/exercises/formSelection';
 import {
   splitTranslationAnswers,
   type GeneratedTranslationItem,
 } from '@/src/utils/exercises/generatedTranslationExercise';
-import { prepareGeneratedFormIdentificationWord } from '@/src/utils/exercises/formIdentificationPreparation';
-import {
-  extractStepValue,
-  extractStepValuesFromPaths,
-  filterPathsByPreviousAnswers,
-  formatPrimaryAnswersDisplay,
-  getAcceptedAnswersForMultipleValues,
-  getAcceptedAnswersForStep,
-  formatSingleFieldReadings,
-  getHintForStep,
-} from '@/src/utils/exercises/formIdentificationHelpers';
-
 export type GeneratedExercise = GeneratedTranslationExercise | GeneratedFormIdentificationExercise;
-export type ResolvedFormIdentificationItem =
-  | FormIdentificationItem
-  | MultiAnswerFormIdentificationItem
-  | SingleFieldFormIdentificationItem;
-
 export type ResolvedGeneratedItem = GeneratedTranslationItem | ResolvedFormIdentificationItem;
 
 export type GeneratedWordLoader = (exercise: GeneratedExercise) => Promise<ExerciseWordResponse[]>;
@@ -84,135 +71,6 @@ export function createGeneratedTranslationItems(
   });
 }
 
-export function createGeneratedFormIdentificationItems(
-  exercise: GeneratedFormIdentificationExercise,
-  words: ExerciseWordResponse[]
-): ResolvedFormIdentificationItem[] {
-  // A word can appear several times with different forms; each occurrence needs its own item IDs.
-  const usableWords = makeWordIdsUnique(words).filter(word => getExerciseDisplayForm(word).trim().length > 0);
-
-  if (exercise.data.mode === 'single-field') {
-    return usableWords.flatMap<SingleFieldFormIdentificationItem>(word => {
-      const paths = prepareGeneratedFormIdentificationWord(exercise, word);
-      if (!paths) return [];
-
-      return [
-        {
-          id: word.id,
-          wordId: word.id,
-          word: word.root_word,
-          root_word: word.root_word,
-          dictionary_entry: word.dictionary_entry ?? null,
-          selected_form: word.selected_form,
-          hasSelectedForm: hasSelectedForm(word),
-          steps: paths.steps,
-          correctAnswerDisplay: formatSingleFieldReadings(paths.steps, paths.primary),
-          hint: word.definitions?.join('; '),
-          primaryFormPaths: paths.primary,
-          ...(paths.readingAlternatives && { readingAlternatives: paths.readingAlternatives }),
-          optionalFormPaths: paths.optional,
-        },
-      ];
-    });
-  }
-
-  if (exercise.data.requireAllPrimaryAnswers) {
-    return usableWords.flatMap(word => {
-      const paths = prepareGeneratedFormIdentificationWord(exercise, word);
-      if (!paths) return [];
-      return paths.steps.map((step, stepIndex) => ({
-        id: `${word.id}-${step}`,
-        wordId: word.id,
-        word: word.root_word,
-        root_word: word.root_word,
-        dictionary_entry: word.dictionary_entry ?? null,
-        selected_form: word.selected_form,
-        hasSelectedForm: hasSelectedForm(word),
-        step,
-        steps: paths.steps,
-        stepIndex,
-        totalSteps: paths.steps.length,
-        primaryFormPaths: paths.primary,
-        ...(paths.readingAlternatives && { readingAlternatives: paths.readingAlternatives }),
-        optionalFormPaths: paths.optional,
-        hint: word.definitions?.join('; '),
-        expectedAnswerCount: paths.primary.length,
-        correctAnswerDisplay: paths.primary
-          .map(path => path[step])
-          .filter(Boolean)
-          .join(';'),
-      }));
-    });
-  }
-
-  return usableWords.flatMap(word => {
-    const paths = prepareGeneratedFormIdentificationWord(exercise, word);
-    if (!paths) return [];
-
-    return paths.steps.map(step => {
-      const answers = stepAnswers(
-        paths.primary,
-        [...paths.optional, ...Object.values(paths.readingAlternatives ?? {}).flat()],
-        step
-      );
-      const fallback = extractStepValue(word, step);
-
-      return {
-        id: `${word.id}-${step}`,
-        wordId: word.id,
-        word: word.root_word,
-        root_word: word.root_word,
-        dictionary_entry: word.dictionary_entry ?? null,
-        selected_form: word.selected_form,
-        hasSelectedForm: hasSelectedForm(word),
-        step,
-        ...(answers.acceptedAnswers.length
-          ? answers
-          : { correctAnswer: fallback, acceptedAnswers: getAcceptedAnswersForStep(step, fallback) }),
-        hint: getHintForStep(word, step),
-        primaryFormPaths: paths.primary,
-        ...(paths.readingAlternatives && { readingAlternatives: paths.readingAlternatives }),
-        optionalFormPaths: paths.optional,
-      };
-    });
-  });
-}
-
-/** A step's answers, taken from the form paths still consistent with the word's earlier answers. */
-function stepAnswers(
-  primary: FormIdentificationItem['primaryFormPaths'],
-  optional: FormIdentificationItem['optionalFormPaths'],
-  step: FormIdentificationItem['step']
-) {
-  return {
-    correctAnswer: formatPrimaryAnswersDisplay(primary, step) || formatPrimaryAnswersDisplay(optional, step),
-    acceptedAnswers: getAcceptedAnswersForMultipleValues(
-      step,
-      [...extractStepValuesFromPaths(primary, step), ...extractStepValuesFromPaths(optional, step)],
-      primary[0] ?? optional[0]
-    ),
-  };
-}
-
-/**
- * Narrows a step to the forms consistent with the word's earlier correct answers: once "rosae" is
- * answered as genitive, only "singular" is accepted for its number. Practice and grading share it.
- */
-export function narrowFormIdentificationItem(
-  item: FormIdentificationItem,
-  previousAnswers: Record<string, string>
-): FormIdentificationItem {
-  if (Object.keys(previousAnswers).length === 0) return item;
-  const primaryFormPaths = filterPathsByPreviousAnswers(item.primaryFormPaths, previousAnswers);
-  const optionalFormPaths = filterPathsByPreviousAnswers(
-    [...item.optionalFormPaths, ...Object.values(item.readingAlternatives ?? {}).flat()],
-    previousAnswers
-  );
-  const answers = stepAnswers(primaryFormPaths, optionalFormPaths, item.step);
-  // A step no remaining path answers keeps the answer it was built with.
-  return answers.acceptedAnswers.length ? { ...item, primaryFormPaths, optionalFormPaths, ...answers } : item;
-}
-
 /** The one words→items step every mode shares: lesson playback, admin previews and frozen test delivery. */
 export function createGeneratedExerciseItems(
   exercise: GeneratedExercise,
@@ -240,23 +98,4 @@ export async function resolveGeneratedExercises(exercises: GeneratedExercise[], 
     })
   );
   return Object.fromEntries(entries);
-}
-
-function makeWordIdsUnique(words: ExerciseWordResponse[]): ExerciseWordResponse[] {
-  const usedIds = new Set<string>();
-  // Resume each base ID's suffix search where its previous repeat stopped.
-  const nextOccurrence = new Map<string, number>();
-
-  return words.map(word => {
-    const baseId = word.id;
-    let uniqueId = baseId;
-    let occurrence = nextOccurrence.get(baseId) ?? 2;
-    while (usedIds.has(uniqueId)) {
-      uniqueId = `${baseId}::${occurrence}`;
-      occurrence += 1;
-    }
-    nextOccurrence.set(baseId, occurrence);
-    usedIds.add(uniqueId);
-    return uniqueId === baseId ? word : { ...word, id: uniqueId };
-  });
 }

@@ -7,7 +7,7 @@ import { validateActiveTestExerciseConfiguration } from './active-exercise-valid
 import {
   formatFormIdentificationConfigurationIssue,
   getGeneratedFormIdentificationConfigurationIssues,
-} from '@/src/utils/exercises/formIdentificationConfiguration';
+} from '@/src/lib/morphology/configuration';
 import { getTestVersionSummaryFields, type TestVersionSummaryFields } from './domain';
 
 const optionalAuditFieldSchema = z.string().min(1).optional();
@@ -133,7 +133,7 @@ function addFormIdentificationConfigurationIssues(
     context.addIssue({
       code: 'custom',
       message: formatFormIdentificationConfigurationIssue(issue),
-      path: ['pages', issue.pageIndex, 'items', issue.itemIndex, 'data', 'paradigmConfigs', 'verb-conjugation'],
+      path: ['pages', issue.pageIndex, 'items', issue.itemIndex, 'data', 'paradigmConfigs', issue.paradigm],
     });
   }
 }

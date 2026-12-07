@@ -2,7 +2,7 @@ import {
   scoreSingleFieldFormIdentificationAnswer,
   scoreMultiAnswerSteps,
   validateSingleFieldFormIdentificationExercise,
-} from '@/src/utils/exercises/generatedFormIdentificationExercise';
+} from '@/src/lib/morphology/scoring';
 import type {
   MultiAnswerFormIdentificationItem,
   SingleFieldFormIdentificationItem,
