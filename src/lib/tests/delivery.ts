@@ -1,3 +1,4 @@
+import { isMultiAnswerItem, isStepItem } from '@/src/lib/morphology/items';
 import type { Exercise } from '@/src/types/exercises';
 import type {
   FormIdentificationItem,
@@ -18,9 +19,8 @@ import type { TableData } from '@/src/components/ui/lesson/conjugation-table';
 import { isExerciseType, isTestEligibleContentType, isTestEligibleExerciseType } from '@/src/lib/content/registry';
 import {
   isGeneratedExercise,
-  resolveGeneratedExerciseItems,
   resolveGeneratedExercises,
-  type GeneratedWordLoader,
+  type GeneratedItemLoader,
   type ResolvedGeneratedItem,
 } from './generated-exercises';
 import type { GeneratedTranslationItem } from '@/src/utils/exercises/generatedTranslationExercise';
@@ -54,7 +54,7 @@ const cloneSerializable = <T>(value: T): T => JSON.parse(JSON.stringify(value)) 
 
 export async function createFrozenTestDeliveryState(
   version: TestVersion,
-  loadGeneratedWords: GeneratedWordLoader,
+  loadGeneratedItems: GeneratedItemLoader,
   loadVocabularyPool?: VocabularyPoolLoader
 ): Promise<FrozenTestDeliveryState> {
   const pages = cloneSerializable(version.pages);
@@ -70,7 +70,7 @@ export async function createFrozenTestDeliveryState(
       : undefined,
     resolveGeneratedExercises(
       pages.flatMap(page => page.items.filter(isGeneratedExercise)),
-      exercise => resolveGeneratedExerciseItems(exercise, loadGeneratedWords)
+      loadGeneratedItems
     ).then(cloneSerializable),
   ]);
 
@@ -397,6 +397,7 @@ function projectSingleFieldFormIdentificationItem(item: SingleFieldFormIdentific
     selected_form: item.selected_form,
     hasSelectedForm: item.hasSelectedForm,
     steps: item.steps,
+    entryPartOfSpeech: item.entryPartOfSpeech,
     expectedAnswerCount: item.primaryFormPaths.length,
   });
 }
@@ -427,13 +428,10 @@ function projectGeneratedTranslationItem(item: GeneratedTranslationItem) {
 }
 
 function sanitizeResolvedItem(item: ResolvedGeneratedItem): unknown {
-  if ('wordId' in item && 'acceptedAnswers' in item) return projectFormIdentificationStepItem(item);
-  if ('wordId' in item && 'correctAnswerDisplay' in item) {
-    return 'stepIndex' in item
-      ? projectMultiAnswerFormIdentificationItem(item)
-      : projectSingleFieldFormIdentificationItem(item);
-  }
-  return projectGeneratedTranslationItem(item as GeneratedTranslationItem);
+  if (!('wordId' in item)) return projectGeneratedTranslationItem(item);
+  if (isStepItem(item)) return projectFormIdentificationStepItem(item);
+  if (isMultiAnswerItem(item)) return projectMultiAnswerFormIdentificationItem(item);
+  return projectSingleFieldFormIdentificationItem(item);
 }
 
 function sanitizePage(page: Page): Page {

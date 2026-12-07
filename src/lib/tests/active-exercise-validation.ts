@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { generatedUniqueWordCountSchema, generatedWordCountSchema } from '@/src/lib/tests/generated-preview-schema';
 import { WordTypeSchema } from '@/shared/types/vocabulary/schemas/enums';
-import { PARADIGM_AVAILABLE_STEPS } from '@/src/config/paradigmDefinitions';
+import { PARADIGMS } from '@/src/config/paradigmDefinitions';
 import { validateSentenceDiagramDocument } from '@/src/features/sentence-diagramming/validation';
 import type { SentenceDiagramDocument } from '@/src/features/sentence-diagramming/model';
 import type { GeneratorConfigBase } from '@/src/types/exercises/base';
@@ -10,7 +10,7 @@ import {
   type FormIdentificationStep,
 } from '@/src/types/exercises/schemas/form-identification';
 import { richTextToPlainText } from '@/src/utils/exercises/helpers';
-import { buildLegacyParadigmConfigs, buildLegacyPosConfigs } from '@/src/utils/exercises/legacyExerciseCompat';
+import { effectiveParadigmConfigs, buildLegacyPosConfigs } from '@/src/utils/exercises/legacyExerciseCompat';
 
 export interface ActiveExerciseConfigurationIssue {
   message: string;
@@ -469,10 +469,8 @@ function validateGeneratedForm(data: unknown): ActiveExerciseConfigurationIssue[
   const parsed = generatedFormDataSchema.safeParse(data);
   if (!parsed.success) return dataIssues(parsed.error);
   const issues = validateGeneratorConfig(parsed.data.generatorConfig);
-  const paradigmConfigs = Object.keys(parsed.data.paradigmConfigs).length
-    ? parsed.data.paradigmConfigs
-    : buildLegacyParadigmConfigs(parsed.data.generatorConfig as GeneratorConfigBase);
-  const validParadigms = new Set(Object.keys(PARADIGM_AVAILABLE_STEPS));
+  const paradigmConfigs = effectiveParadigmConfigs(parsed.data.paradigmConfigs, parsed.data.generatorConfig as GeneratorConfigBase);
+  const validParadigms = new Set(Object.keys(PARADIGMS));
   const activeParadigms = Object.entries(paradigmConfigs).filter(([, config]) => config?.enabled);
 
   Object.entries(paradigmConfigs).forEach(([paradigm, config]) => {
@@ -494,7 +492,7 @@ function validateGeneratedForm(data: unknown): ActiveExerciseConfigurationIssue[
     } else if (!uniqueValues(config.steps)) {
       issues.push(issue('Morphology scoring steps must be unique', ['data', 'paradigmConfigs', paradigm, 'steps']));
     }
-    const availableSteps = PARADIGM_AVAILABLE_STEPS[paradigm as keyof typeof PARADIGM_AVAILABLE_STEPS];
+    const availableSteps = PARADIGMS[paradigm as keyof typeof PARADIGMS].availableSteps;
     config.steps.forEach((step: FormIdentificationStep, index: number) => {
       if (!availableSteps.includes(step)) {
         issues.push(

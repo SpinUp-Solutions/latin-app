@@ -1,0 +1,95 @@
+import { expect, test } from '@playwright/test';
+import { TEST_VERSIONS_COLLECTION, VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
+import { getTestVersionSummaryFields } from '@/src/lib/tests/domain';
+import { examples, formats, morphologyFixture } from '../helpers/morphologyExamples';
+import { E2E_IDS, E2E_USERS, getE2EAdmin, seedAcceptanceData } from './fixtures/seed';
+import { signIn, submitCurrentTest } from './fixtures/journeys';
+
+for (const mode of formats) {
+  test(`students can identify every paradigm and verb form in ${mode}`, async ({ page }) => {
+    test.slow();
+    await seedAcceptanceData();
+    const { db } = getE2EAdmin();
+    const samples = examples.map(example => morphologyFixture(example, mode));
+    const batch = db.batch();
+    for (const { word } of samples) batch.set(db.collection(VOCABULARY_WORDS_COLLECTION).doc(word.id), word.data);
+    const pages = [{ id: 'morphology', items: samples.map(({ exercise }) => ({ ...exercise, maxPoints: 1 })) }];
+    batch.update(db.collection(TEST_VERSIONS_COLLECTION).doc(E2E_IDS.scoreVersion), {
+      pages,
+      ...getTestVersionSummaryFields(pages),
+    });
+    await batch.commit();
+    await signIn(page, E2E_USERS.scoreOnly);
+    await page.goto('/test/' + E2E_IDS.scoreTest);
+    await page.getByRole('button', { name: 'Start Test', exact: true }).click();
+    for (const [index, { expected, spelling }] of samples.entries()) {
+      await expect(page.getByText(spelling, { exact: true })).toBeVisible();
+      const parts = Object.values(expected);
+      if (mode === 'single-field') {
+        const entry = page.getByRole('group', { name: 'Entry 1', exact: true }).nth(index);
+        for (const [field, part] of Object.entries(expected)) {
+          await entry
+            .getByRole('combobox', { name: field.replace('_', ' '), exact: false })
+            .selectOption(part === '1st' ? 'first' : part);
+        }
+        await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
+      } else {
+        for (const answer of parts) {
+          await page.getByRole('textbox').nth(index).fill(answer);
+          await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
+        }
+      }
+    }
+    await submitCurrentTest(page);
+    await expect(page.getByText(`${samples.length} / ${samples.length} points`, { exact: true })).toBeVisible();
+  });
+}
+
+test('two readings survive test resume and can be edited in section review', async ({ page }, testInfo) => {
+  await seedAcceptanceData();
+  const noun = examples.find(example => example[0] === 'noun')!;
+  const { word, exercise } = morphologyFixture(noun, 'single-field');
+  const paradigm = exercise.data.paradigmConfigs['noun-declension']!;
+  paradigm.steps = ['case', 'number'];
+  paradigm.formSelection!.selectedCellPaths = ['genitive.singular', 'nominative.plural'];
+  const pages = [{ id: 'section', items: [{ ...exercise, maxPoints: 2 }] }];
+  const { db } = getE2EAdmin();
+  const batch = db.batch();
+  batch.set(db.collection(VOCABULARY_WORDS_COLLECTION).doc(word.id), {
+    ...word.data,
+    word: 'rosa',
+    declension_table: { genitive: { singular: ['rosae'] }, nominative: { plural: ['rosae'] } },
+  });
+  batch.update(db.collection(TEST_VERSIONS_COLLECTION).doc(E2E_IDS.scoreVersion), {
+    pages,
+    ...getTestVersionSummaryFields(pages),
+  });
+  await batch.commit();
+  await signIn(page, E2E_USERS.scoreOnly);
+  await page.goto('/test/' + E2E_IDS.scoreTest);
+  await page.getByRole('button', { name: 'Start Test', exact: true }).click();
+  const fields = page.getByRole('combobox');
+  await fields.nth(0).selectOption('genitive');
+  await fields.nth(1).selectOption('singular');
+  await page.getByRole('button', { name: /add entry/i }).click();
+  await fields.nth(2).selectOption('nominative');
+  await fields.nth(3).selectOption('singular');
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Answers saved.');
+  await page.reload();
+  await page.getByRole('button', { name: /Continue Test/, exact: true }).click();
+  await page.getByRole('button', { name: 'Review section', exact: true }).click();
+  const review = page
+    .getByTestId('section-answer-review')
+    .getByRole('group', { name: 'Identify Case, Number', exact: true });
+  const restored = review.getByRole('combobox');
+  await expect(restored.nth(0)).toHaveValue('genitive');
+  await expect(restored.nth(2)).toHaveValue('nominative');
+  await restored.nth(3).selectOption('plural');
+  await review.screenshot({ path: testInfo.outputPath('entries.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(restored.nth(3)).toHaveValue('plural');
+  expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await submitCurrentTest(page);
+  await expect(page.getByText('2 / 2 points', { exact: true })).toBeVisible();
+});

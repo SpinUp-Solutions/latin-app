@@ -12,7 +12,7 @@ import {
 import {
   validateMultiAnswerStep,
   validatePartialMultiAnswerPaths,
-} from '@/src/utils/exercises/generatedFormIdentificationExercise';
+} from '@/src/lib/morphology/scoring';
 
 const finitePath: VerbFormPath = {
   verb_form: 'finite',

@@ -1,3 +1,4 @@
+import { isMultiAnswerItem, isStepItem } from '@/src/lib/morphology/items';
 import { z } from 'zod';
 import { firestoreDocumentIdSchema, nonEmptyIdSchema } from '@/src/lib/learning-units/schemas';
 import type { Exercise } from '@/src/types/exercises';
@@ -17,13 +18,11 @@ import { validateOddOneOutExercise } from '@/src/utils/exercises/oddOneOutExerci
 import { validateTableFillExercise } from '@/src/utils/exercises/tableFillExercise';
 import { validateTextSelectionExercise } from '@/src/utils/exercises/textSelectionExercise';
 import {
-  isMultiAnswerItem,
-  isStepItem,
   maxPointsFor,
   scoreGeneratedFormIdentificationItems,
   type ExerciseOfType,
 } from './grading';
-import { compactReadingSteps } from '@/src/utils/exercises/formIdentificationHelpers';
+import { reviewAnswerDisplay } from '@/src/lib/morphology/review-display';
 import type { ResolvedFormIdentificationItem } from './generated-exercises';
 import {
   projectSupportingContent,
@@ -910,19 +909,6 @@ function buildGeneratedTranslationReview(
       }),
     },
   };
-}
-
-function reviewAnswerDisplay(item: Exclude<ResolvedFormIdentificationItem, { acceptedAnswers: string[] }>) {
-  if (!item.readingAlternatives) return item.correctAnswerDisplay;
-  const readings = item.primaryFormPaths.map((primary, index) => {
-    const options = [primary, ...(item.readingAlternatives?.[index] ?? [])].map(path =>
-      compactReadingSteps(item.steps, path)
-        .map(step => path[step])
-        .join(', ')
-    );
-    return [...new Set(options)].join(' or ');
-  });
-  return 'step' in item ? `${item.steps.join(', ')}: ${readings.join('; ')}` : readings.join('; ');
 }
 
 function buildGeneratedFormIdentificationReview(

@@ -1,18 +1,10 @@
 import type { Exercise } from '@/src/types/exercises';
 import type { ExerciseAnswer } from '@/src/types/runtime-mode';
 import type { GeneratedTranslationItem } from '@/src/utils/exercises/generatedTranslationExercise';
-import type {
-  FormIdentificationItem,
-  MultiAnswerFormIdentificationItem,
-  SingleFieldFormIdentificationItem,
-} from '@/src/types/exercises/schemas/form-identification';
 import { compareDiagramAnnotationSets } from '@/src/features/sentence-diagramming/model';
 import { validateGeneratedTranslationExercise } from '@/src/utils/exercises/generatedTranslationExercise';
-import {
-  scoreSingleFieldFormIdentificationAnswer,
-  validateGeneratedFormIdentificationExercise,
-  scoreMultiAnswerSteps,
-} from '@/src/utils/exercises/generatedFormIdentificationExercise';
+import { scoreGeneratedFormIdentificationItems } from '@/src/lib/morphology/scoring';
+export { scoreGeneratedFormIdentificationItems } from '@/src/lib/morphology/scoring';
 import { validateMultipleChoiceExercise } from '@/src/utils/exercises/multipleChoiceExercise';
 import { getSelectableMatchingAnswers, validateMatchingExercise } from '@/src/utils/exercises/matchingExercise';
 import { validateFillExercise } from '@/src/utils/exercises/fillExercise';
@@ -23,11 +15,7 @@ import { validateTableFillExercise } from '@/src/utils/exercises/tableFillExerci
 import { validateClickOnMultipleWords } from '@/src/utils/exercises/clickOnMultipleWords';
 import type { TestEligibleExerciseType } from '@/src/lib/content/registry';
 import { parseExerciseAnswer } from './answer-schemas';
-import {
-  narrowFormIdentificationItem,
-  type ResolvedFormIdentificationItem,
-  type ResolvedGeneratedItem,
-} from './generated-exercises';
+import { type ResolvedFormIdentificationItem, type ResolvedGeneratedItem } from './generated-exercises';
 
 export interface ExerciseGradingInput {
   exercise: Exercise;
@@ -190,79 +178,6 @@ export function gradeTranslationAssessment(
     exercise.data.items.length * 10,
     maxPointsFor(exercise)
   );
-}
-
-const isSingleFieldItem = (item: ResolvedGeneratedItem): item is SingleFieldFormIdentificationItem =>
-  'steps' in item && !('step' in item) && 'correctAnswerDisplay' in item;
-
-export const isMultiAnswerItem = (item: ResolvedGeneratedItem): item is MultiAnswerFormIdentificationItem =>
-  'stepIndex' in item && 'expectedAnswerCount' in item;
-
-export const isStepItem = (item: ResolvedGeneratedItem): item is FormIdentificationItem =>
-  'step' in item && 'acceptedAnswers' in item;
-
-type FormItemUnits = [itemId: string, units: { earnedUnits: number; availableUnits: number }];
-
-/** A word carries one unit, however many answers it expects, split evenly across its questions. */
-const shareOfWord = (earnedFraction: number, questionCount: number) => ({
-  earnedUnits: earnedFraction / questionCount,
-  availableUnits: 1 / questionCount,
-});
-
-/** Per-item scoring units, shared by grading and the submitted review so they cannot disagree. */
-export function scoreGeneratedFormIdentificationItems(
-  exercise: ExerciseOfType<'generated-form-identification'>,
-  answers: Record<string, string>,
-  resolvedItems: ResolvedFormIdentificationItem[]
-): FormItemUnits[] {
-  const scores: FormItemUnits[] = [];
-
-  if (exercise.data.mode === 'single-field') {
-    for (const item of resolvedItems) {
-      if (!isSingleFieldItem(item)) continue;
-      const score = scoreSingleFieldFormIdentificationAnswer(answers[item.id] ?? '', item);
-      scores.push([
-        item.id,
-        score.availableUnits > 0 ? shareOfWord(score.earnedUnits / score.availableUnits, 1) : score,
-      ]);
-    }
-    return scores;
-  }
-
-  if (exercise.data.requireAllPrimaryAnswers) {
-    const groups = new Map<string, MultiAnswerFormIdentificationItem[]>();
-    for (const item of resolvedItems) {
-      if (!isMultiAnswerItem(item)) continue;
-      groups.set(item.wordId, [...(groups.get(item.wordId) ?? []), item]);
-    }
-
-    for (const items of groups.values()) {
-      const ordered = [...items].sort((a, b) => a.stepIndex - b.stepIndex);
-      const fractions = scoreMultiAnswerSteps(ordered, answers);
-      ordered.forEach((item, index) => scores.push([item.id, shareOfWord(fractions[index], ordered.length)]));
-    }
-    return scores;
-  }
-
-  const groups = new Map<string, FormIdentificationItem[]>();
-  for (const item of resolvedItems) {
-    if (!isStepItem(item)) continue;
-    groups.set(item.wordId, [...(groups.get(item.wordId) ?? []), item]);
-  }
-
-  for (const items of groups.values()) {
-    const previousAnswers: Record<string, string> = {};
-    for (const item of items) {
-      const answer = answers[item.id] ?? '';
-      const isCorrect = validateGeneratedFormIdentificationExercise(
-        answer,
-        narrowFormIdentificationItem(item, previousAnswers)
-      ).isCorrect;
-      if (isCorrect) previousAnswers[item.step] = answer;
-      scores.push([item.id, shareOfWord(isCorrect ? 1 : 0, items.length)]);
-    }
-  }
-  return scores;
 }
 
 export function gradeGeneratedFormIdentification(

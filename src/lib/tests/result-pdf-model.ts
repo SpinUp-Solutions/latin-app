@@ -1,3 +1,4 @@
+import { showsReadingExamples } from '@/src/lib/morphology/review-display';
 import { ANNOTATION_SPECS } from '@/src/features/sentence-diagramming/annotation-spec';
 import { getSpanText, type DiagramSpan } from '@/src/features/sentence-diagramming/model';
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
@@ -517,7 +518,7 @@ function flattenGeneratedFormIdentification(
     return [
       result ? partScoreGroup(heading, result, form) : group(heading, form),
       group(
-        correctDisplay.includes('indeclinable') ? 'Accepted examples' : 'Expected answer',
+        'correctAnswerDisplay' in keyItem && showsReadingExamples(keyItem) ? 'Accepted examples' : 'Expected answer',
         expected.length > 0 ? expected : ['No accepted answer was recorded.'],
         'answer'
       ),

@@ -55,7 +55,7 @@ export function GeneratedPreviewPanel<T>({
           {words && words.length > 0 && (
             <div className="space-y-2 mt-4">
               <label className="block text-sm font-medium">
-                Preview ({words.length} items
+                Preview ({words.length} {words.length === 1 ? 'item' : 'items'}
                 {previewData?.uniqueWords !== undefined ? ` from ${previewData.uniqueWords} unique words` : ''})
               </label>
               {renderItems(words)}

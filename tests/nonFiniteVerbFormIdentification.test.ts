@@ -1,19 +1,14 @@
 import type { ExerciseWordResponse, VerbFormPath } from '@/src/types/api/exercise-word-responses';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises';
-import {
-  enrichPathsWithSteps,
-  extractStepValue,
-  getAnswerableStepsForWord,
-  getAcceptedAnswersForStep,
-  getDisplayForm,
-} from '@/src/utils/exercises/formIdentificationHelpers';
+import { enrichPathsWithSteps, extractStepValue, getAnswerableStepsForWord } from '@/src/lib/morphology/readings';
+import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/lib/morphology/answer-spellings';
 import {
   validateGeneratedFormIdentificationExercise,
   validateSingleFieldFormIdentificationExercise,
-} from '@/src/utils/exercises/generatedFormIdentificationExercise';
+} from '@/src/lib/morphology/scoring';
 import { hasSelectedForm } from '@/src/utils/exercises/formSelection';
-import { getFormIdentificationCompatibilitySummary } from '@/src/utils/exercises/formIdentificationCompatibility';
+import { getFormIdentificationCompatibilitySummary } from '@/src/lib/morphology/compatibility';
 import { createGeneratedFormIdentificationItems } from '@/src/lib/tests/generated-exercises';
 
 const makeVerbWord = (formPath: VerbFormPath): ExerciseWordResponse =>

@@ -1,4 +1,14 @@
-import { normalizeAnswer } from './helpers';
+import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises';
+import {
+  isSingleFieldItem,
+  isMultiAnswerItem,
+  isStepItem,
+  narrowFormIdentificationItem,
+  type ResolvedFormIdentificationItem,
+} from './items';
+import { morphologyResponseFormat } from './response-format';
+import { requiredReadings } from '@/src/lib/morphology/answer-key';
+import { normalizeAnswer } from '@/src/utils/exercises/helpers';
 import {
   FormIdentificationItemSchema,
   type FormIdentificationItem,
@@ -8,7 +18,8 @@ import {
   type MultiAnswerFormIdentificationItem,
   type FormIdentificationStep,
 } from '@/src/types/exercises/schemas/form-identification';
-import { compactReadingSteps, getAcceptedAnswersForStep } from './formIdentificationHelpers';
+import { compactReadingSteps } from '@/src/lib/morphology/readings';
+import { getAcceptedAnswersForStep } from '@/src/lib/morphology/answer-spellings';
 
 export const validateGeneratedFormIdentificationExercise = (
   userAnswer: string,
@@ -136,10 +147,8 @@ export const scoreSingleFieldFormIdentificationAnswer = (
   const availableUnits = expectedPaths.length * steps.length;
   if (availableUnits === 0) return { earnedUnits: 0, availableUnits };
 
-  const acceptedPaths = expectedPaths.map((path, index) =>
-    [path, ...(validatedItem.readingAlternatives?.[index] ?? [])].map(reading =>
-      prepareSingleFieldReading(steps, reading)
-    )
+  const acceptedPaths = requiredReadings(validatedItem).map(slot =>
+    slot.map(reading => prepareSingleFieldReading(steps, reading))
   );
   const unaskedPaths = validatedItem.optionalFormPaths.map(path => prepareSingleFieldReading(steps, path));
 
@@ -197,8 +206,8 @@ export function scoreMultiAnswerSteps(items: MultiAnswerFormIdentificationItem[]
   const first = items[0];
   if (!first?.primaryFormPaths.length) return fractions;
 
-  const slots = first.primaryFormPaths.map((primary, index) =>
-    [primary, ...(first.readingAlternatives?.[index] ?? [])].map(path =>
+  const slots = requiredReadings(first).map(slot =>
+    slot.map(path =>
       items.map(({ step }) => {
         const value = path[step];
         return value ? getAcceptedAnswersForStep(step, value).map(normalizeAnswer) : [];
@@ -231,39 +240,27 @@ export function scoreMultiAnswerSteps(items: MultiAnswerFormIdentificationItem[]
   return fractions.map(count => count / slots.length);
 }
 
-export const validateMultiAnswerStep = (userAnswer: string, currentItem: MultiAnswerFormIdentificationItem) => {
+export const validateMultiAnswerStep = (
+  userAnswer: string,
+  currentItem: MultiAnswerFormIdentificationItem,
+  previous?: string[][]
+) => {
   const validatedItem = MultiAnswerFormIdentificationItemSchema.parse(currentItem);
   const userParts = userAnswer.split(';').map(part => part.trim());
   const rejected = { isCorrect: false, answerSlots: [] as string[] };
 
   if (!normalizeAnswer(userAnswer) || userParts.length !== validatedItem.expectedAnswerCount) return rejected;
 
-  const step = validatedItem.step;
-  const primaryPaths = validatedItem.primaryFormPaths;
-  const normalizedUserParts = userParts.map(normalizeAnswer);
-  const acceptedByPath = primaryPaths.map((path, index) =>
-    [path, ...(validatedItem.readingAlternatives?.[index] ?? [])].flatMap(reading =>
-      getAcceptedAnswersForStep(step, reading[step] ?? '').map(normalizeAnswer)
-    )
+  if (previous && previous.length !== validatedItem.stepIndex) return rejected;
+  const rows = [...(previous ?? []), userParts];
+  const steps = previous ? validatedItem.steps.slice(0, validatedItem.stepIndex + 1) : [validatedItem.step];
+  const match = validatePartialMultiAnswerPaths(
+    rows,
+    steps,
+    validatedItem.primaryFormPaths,
+    validatedItem.readingAlternatives
   );
-  const userAssignedToPath = Array<number>(acceptedByPath.length).fill(-1);
-  const assignUserToPath = (userIndex: number, visitedPaths: Set<number>): boolean => {
-    for (let pathIndex = 0; pathIndex < acceptedByPath.length; pathIndex++) {
-      if (visitedPaths.has(pathIndex) || !acceptedByPath[pathIndex].includes(normalizedUserParts[userIndex])) continue;
-
-      visitedPaths.add(pathIndex);
-      const assignedUser = userAssignedToPath[pathIndex];
-      if (assignedUser === -1 || assignUserToPath(assignedUser, visitedPaths)) {
-        userAssignedToPath[pathIndex] = userIndex;
-        return true;
-      }
-    }
-
-    return false;
-  };
-
-  if (!normalizedUserParts.every((_, userIndex) => assignUserToPath(userIndex, new Set()))) return rejected;
-
+  if (!match.isCorrect) return rejected;
   return { isCorrect: true, answerSlots: userParts };
 };
 
@@ -276,33 +273,23 @@ export const validatePartialMultiAnswerPaths = (
   const slotCount = answerSlotsSoFar[0]?.length ?? 0;
   if (slotCount === 0) return { isCorrect: false, failedSlots: [] as number[] };
 
-  const partialPaths = Array.from({ length: slotCount }, (_, slotIndex) => {
-    const partialPath: Record<string, string> = {};
-    for (let stepIndex = 0; stepIndex < stepsCompleted.length; stepIndex++) {
-      const step = stepsCompleted[stepIndex];
-      partialPath[step] = answerSlotsSoFar[stepIndex][slotIndex];
-    }
-    return partialPath;
-  });
-  const pathAssignedToSlot = Array<number>(primaryFormPaths.length).fill(-1);
+  const slots = requiredReadings({ primaryFormPaths, readingAlternatives: alternatives });
+  const rows = answerSlotsSoFar.map(row => row.map(normalizeAnswer));
+  const spellings = slots.map(slot =>
+    slot.map(path =>
+      stepsCompleted.map(step => (path[step] ? getAcceptedAnswersForStep(step, path[step]).map(normalizeAnswer) : []))
+    )
+  );
+  // A column must match one coherent reading of a distinct required slot.
+  const possibleSlots = Array.from({ length: slotCount }, (_, column) =>
+    spellings.flatMap((slot, index) =>
+      slot.some(reading => reading.every((aliases, row) => aliases.includes(rows[row]?.[column]))) ? [index] : []
+    )
+  );
+  const pathAssignedToSlot = Array<number>(slots.length).fill(-1);
   const assignSlotToPath = (slotIndex: number, visitedPaths: Set<number>): boolean => {
-    const partialPath = partialPaths[slotIndex];
-
-    for (let pathIndex = 0; pathIndex < primaryFormPaths.length; pathIndex++) {
+    for (const pathIndex of possibleSlots[slotIndex]) {
       if (visitedPaths.has(pathIndex)) continue;
-
-      const paths = [primaryFormPaths[pathIndex], ...(alternatives?.[pathIndex] ?? [])];
-      const matches = paths.some(primaryPath =>
-        stepsCompleted.every(step => {
-          const userValue = normalizeAnswer(partialPath[step] || '');
-          const primaryValue = primaryPath[step];
-          if (!primaryValue) return false;
-          return getAcceptedAnswersForStep(step, primaryValue).map(normalizeAnswer).includes(userValue);
-        })
-      );
-
-      if (!matches) continue;
-
       visitedPaths.add(pathIndex);
       const assignedSlot = pathAssignedToSlot[pathIndex];
       if (assignedSlot === -1 || assignSlotToPath(assignedSlot, visitedPaths)) {
@@ -320,3 +307,68 @@ export const validatePartialMultiAnswerPaths = (
 
   return { isCorrect: failedSlots.length === 0, failedSlots };
 };
+
+type FormItemUnits = [itemId: string, units: { earnedUnits: number; availableUnits: number }];
+
+/** A word carries one unit, however many answers it expects, split evenly across its questions. */
+const shareOfWord = (earnedFraction: number, questionCount: number) => ({
+  earnedUnits: earnedFraction / questionCount,
+  availableUnits: 1 / questionCount,
+});
+
+/** Per-item scoring units, shared by grading and the submitted review so they cannot disagree. */
+export function scoreGeneratedFormIdentificationItems(
+  exercise: GeneratedFormIdentificationExercise,
+  answers: Record<string, string>,
+  resolvedItems: ResolvedFormIdentificationItem[]
+): FormItemUnits[] {
+  const scores: FormItemUnits[] = [];
+
+  const format = morphologyResponseFormat(exercise.data);
+  if (format === 'single-field') {
+    for (const item of resolvedItems) {
+      if (!isSingleFieldItem(item)) continue;
+      const score = scoreSingleFieldFormIdentificationAnswer(answers[item.id] ?? '', item);
+      scores.push([
+        item.id,
+        score.availableUnits > 0 ? shareOfWord(score.earnedUnits / score.availableUnits, 1) : score,
+      ]);
+    }
+    return scores;
+  }
+
+  if (format === 'all-readings') {
+    const groups = new Map<string, MultiAnswerFormIdentificationItem[]>();
+    for (const item of resolvedItems) {
+      if (!isMultiAnswerItem(item)) continue;
+      groups.set(item.wordId, [...(groups.get(item.wordId) ?? []), item]);
+    }
+
+    for (const items of groups.values()) {
+      const ordered = [...items].sort((a, b) => a.stepIndex - b.stepIndex);
+      const fractions = scoreMultiAnswerSteps(ordered, answers);
+      ordered.forEach((item, index) => scores.push([item.id, shareOfWord(fractions[index], ordered.length)]));
+    }
+    return scores;
+  }
+
+  const groups = new Map<string, FormIdentificationItem[]>();
+  for (const item of resolvedItems) {
+    if (!isStepItem(item)) continue;
+    groups.set(item.wordId, [...(groups.get(item.wordId) ?? []), item]);
+  }
+
+  for (const items of groups.values()) {
+    const previousAnswers: Record<string, string> = {};
+    for (const item of items) {
+      const answer = answers[item.id] ?? '';
+      const isCorrect = validateGeneratedFormIdentificationExercise(
+        answer,
+        narrowFormIdentificationItem(item, previousAnswers)
+      ).isCorrect;
+      if (isCorrect) previousAnswers[item.step] = answer;
+      scores.push([item.id, shareOfWord(isCorrect ? 1 : 0, items.length)]);
+    }
+  }
+  return scores;
+}

@@ -68,8 +68,13 @@ function word(form: string, person: string, number: string): VerbWord {
     primary_form_paths: [path],
   } as VerbWord;
 }
-const answer = (value: string) => {
-  fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+const answer = (value: string | string[]) => {
+  if (typeof value === 'string') {
+    fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+  } else {
+    const fields = screen.getAllByRole('combobox');
+    value.forEach((selection, index) => fireEvent.change(fields[index], { target: { value: selection } }));
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Check' }));
 };
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -153,23 +158,23 @@ it.each(['step', 'multi', 'single'])(
       answer('first');
       next();
     }
-    answer('wrong');
+    answer(variant === 'single' ? ['second', 'plural'] : 'wrong');
     next();
     expect(screen.getByText('amant')).toBeInTheDocument();
     if (variant !== 'single') {
       answer('third');
       next();
     }
-    answer(variant === 'single' ? 'third,plural' : 'plural');
+    answer(variant === 'single' ? ['third', 'plural'] : 'plural');
     next();
     expect(screen.getByText('amo')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 complete (50%)')).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(variant === 'single' ? screen.getAllByRole('combobox')[0] : screen.getByRole('textbox')).toHaveValue('');
     if (variant !== 'single') {
       answer('first');
       next();
     }
-    answer(variant === 'single' ? 'first,singular' : 'singular');
+    answer(variant === 'single' ? ['first', 'singular'] : 'singular');
     expect(done.onCompletionAccepted).toHaveBeenCalledWith(100);
     next();
     expect(done.onComplete).toHaveBeenCalledTimes(1);
@@ -420,7 +425,7 @@ it('holds a missed morphology word for the configured incorrect answer delay', (
   exercise.feedbackConfig = { ...feedbackConfig, progressionRules: { autoAdvanceOnCorrect: true } };
   const words = [word('amo', 'first', 'singular'), word('amas', 'second', 'singular')];
   render(<Morphology exercise={exercise} resolvedItems={createGeneratedFormIdentificationItems(exercise, words)} />);
-  answer('wrong');
+  answer(['third', 'plural']);
   act(() => jest.advanceTimersByTime(1199));
   expect(screen.getByText('amo')).toBeInTheDocument();
   act(() => jest.advanceTimersByTime(1));
@@ -478,7 +483,7 @@ it.each([
       );
     }
     const [missed, following] = kind === 'translation' ? ['unus', 'duo'] : ['amo', 'amas'];
-    answer('wrong');
+    answer(kind === 'morphology' ? ['third', 'plural'] : 'wrong');
     if (!configured) {
       expect(screen.getByText(/try this word again/)).toBeInTheDocument();
       expect(screen.queryByText(/Correct answer/)).not.toBeInTheDocument();
@@ -490,13 +495,13 @@ it.each([
     act(() => jest.advanceTimersByTime(60000));
     expect(screen.getByText(/Correct answer/)).toBeInTheDocument();
     expect(screen.getByText(missed)).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(kind === 'morphology' ? screen.getAllByRole('combobox')[0] : screen.getByRole('textbox')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
     gotIt();
     expect(screen.queryByText(/Correct answer/)).not.toBeInTheDocument();
     expect(screen.getByText(following)).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toBeEnabled();
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(kind === 'morphology' ? screen.getAllByRole('combobox')[0] : screen.getByRole('textbox')).toBeEnabled();
+    expect(kind === 'morphology' ? screen.getAllByRole('combobox')[0] : screen.getByRole('textbox')).toHaveValue('');
   }
 );
 
@@ -549,7 +554,7 @@ it.each(['translation', 'morphology'] as const)(
       );
     }
     const [missed, following] = kind === 'translation' ? ['unus', 'duo'] : ['amo', 'amas'];
-    answer('wrong');
+    answer(kind === 'morphology' ? ['third', 'plural'] : 'wrong');
     act(() => jest.advanceTimersByTime(60000));
     expect(screen.getByText(missed)).toBeInTheDocument();
     expect(screen.getByText(/Correct answer/)).toBeInTheDocument();
@@ -579,7 +584,7 @@ it.each([true, false])('never shows a word definition as a morphology hint (retr
       ])}
     />
   );
-  answer('wrong');
+  answer(['third', 'plural']);
   expect(screen.getByText('try again')).toBeInTheDocument();
   expect(screen.queryByText('to love')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Got it' })).not.toBeInTheDocument();
@@ -680,15 +685,15 @@ it.each([
       />
     );
   }
-  answer('wrong');
+  answer(kind === 'morphology' ? ['third', 'plural'] : 'wrong');
   expect(screen.getByText(kind === 'translation' ? 'duo' : 'amas')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Got it' })).not.toBeInTheDocument();
   expect(screen.queryByText(/Correct answer/)).not.toBeInTheDocument();
   expect(screen.queryByText(/try again|Incorrect/)).not.toBeInTheDocument();
-  expect(screen.getByRole('textbox')).toBeEnabled();
+  expect(kind === 'morphology' ? screen.getAllByRole('combobox')[0] : screen.getByRole('textbox')).toBeEnabled();
 });
 
-it.each(['single', 'step'])('accepts 1st in morphology practice (%s)', variant => {
+it.each(['single', 'step'])('accepts first declension in morphology practice (%s)', variant => {
   const exercise = morphology(variant);
   exercise.data.paradigmConfigs = {
     'noun-declension': {
@@ -717,7 +722,7 @@ it.each(['single', 'step'])('accepts 1st in morphology practice (%s)', variant =
       {...done}
     />
   );
-  answer('1st');
+  answer(variant === 'single' ? ['1'] : '1st');
   next();
   expect(done.onCompletionAccepted).toHaveBeenCalled();
   expect(done.onComplete).toHaveBeenCalledWith(100);

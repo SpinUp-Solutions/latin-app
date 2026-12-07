@@ -1,5 +1,5 @@
-import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/utils/exercises/formIdentificationHelpers';
-import { scoreSingleFieldFormIdentificationAnswer } from '@/src/utils/exercises/generatedFormIdentificationExercise';
+import { getAcceptedAnswersForStep, getDisplayForm } from '@/src/lib/morphology/answer-spellings';
+import { scoreSingleFieldFormIdentificationAnswer } from '@/src/lib/morphology/scoring';
 import { normalizeAnswer } from '@/src/utils/exercises/helpers';
 import type {
   FormIdentificationStep,

@@ -1,7 +1,8 @@
+import { PARADIGMS } from '@/src/config/paradigmDefinitions';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import type { TableType } from '@/src/utils/schema-helpers';
 import { parseFormPathFromString } from '@/src/utils/exerciseFormPaths';
-import { getSupportedVerbFormStepsForParsedPath } from './verbFormStepCompatibility';
+import { getSupportedVerbFormStepsForParsedPath } from '@/src/lib/morphology/verb-forms';
 
 export interface FormPathStepSupport {
   label: string;
@@ -21,27 +22,19 @@ export interface FormIdentificationCompatibilitySummary {
   unknownPaths: string[];
 }
 
-const NOUN_STEPS: readonly FormIdentificationStep[] = ['declension', 'case', 'number', 'gender'];
-const ADJECTIVE_STEPS: readonly FormIdentificationStep[] = ['declension', 'degree', 'case', 'number', 'gender'];
-const PERSONAL_PRONOUN_STEPS: readonly FormIdentificationStep[] = ['pronoun_type', 'person', 'case', 'number'];
-const GENDERED_PRONOUN_STEPS: readonly FormIdentificationStep[] = [
-  'pronoun_type',
-  'person',
-  'gender',
-  'case',
-  'number',
-];
+// A saved gendered pronoun can carry person, although it is not offered for new questions.
+const genderedPronounSteps: readonly FormIdentificationStep[] = ['pronoun_type', 'person', 'gender', 'case', 'number'];
 
 const supportForTableType = (tableType: Exclude<TableType, 'conjugation'>): FormPathStepSupport => {
   switch (tableType) {
     case 'declension':
-      return { label: 'Noun forms', supportedSteps: NOUN_STEPS };
+      return { label: 'Noun forms', supportedSteps: PARADIGMS['noun-declension'].availableSteps };
     case 'adjective-declension':
-      return { label: 'Adjective forms', supportedSteps: ADJECTIVE_STEPS };
+      return { label: 'Adjective forms', supportedSteps: PARADIGMS['adjective-declension'].availableSteps };
     case 'pronoun-declension':
-      return { label: 'Personal pronoun forms', supportedSteps: PERSONAL_PRONOUN_STEPS };
+      return { label: 'Personal pronoun forms', supportedSteps: PARADIGMS['pronoun-personal'].availableSteps };
     case 'pronoun-adjective-declension':
-      return { label: 'Gendered pronoun forms', supportedSteps: GENDERED_PRONOUN_STEPS };
+      return { label: 'Gendered pronoun forms', supportedSteps: genderedPronounSteps };
   }
 };
 

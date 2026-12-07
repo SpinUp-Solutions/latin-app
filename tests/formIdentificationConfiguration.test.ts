@@ -1,14 +1,14 @@
 import {
   getGeneratedFormIdentificationConfigurationIssues,
   getGeneratedFormIdentificationConfigurationMessages,
-} from '@/src/utils/exercises/formIdentificationConfiguration';
+} from '@/src/lib/morphology/configuration';
 import { lessonAuthoringInputSchema } from '@/src/lib/learning-units/schemas';
 import { testVersionDraftInputSchema } from '@/src/lib/tests/schemas';
 import {
   getCompatibilityStepLabels,
   getFormIdentificationCompatibilitySummary,
   getFormPathStepSupport,
-} from '@/src/utils/exercises/formIdentificationCompatibility';
+} from '@/src/lib/morphology/compatibility';
 
 const finitePath = 'subjunctive.active.present.singular.first';
 const infinitivePath = 'nonFinite.infinitive.present.active';
@@ -57,6 +57,7 @@ describe('generated form-identification configuration validation', () => {
       {
         pageIndex: 0,
         itemIndex: 1,
+        paradigm: 'verb-conjugation',
         message: 'Participle forms have no applicable selected questions.',
       },
     ]);
@@ -159,4 +160,48 @@ describe('generated form-identification configuration validation', () => {
     expect(summary.answerableCount).toBe(label === 'Noun forms' || label === 'Personal pronoun forms' ? 0 : 1);
     expect(getFormPathStepSupport(paths[0], tableType)?.label).toBe(label);
   });
+});
+
+it('points lesson and test draft errors at the unusable noun paradigm', () => {
+  const item = makeExercise([], ['case']);
+  const pages = [
+    {
+      id: 'page',
+      items: [
+        {
+          ...item,
+          data: {
+            ...item.data,
+            paradigmConfigs: {
+              'noun-declension': {
+                enabled: true,
+                steps: ['case'],
+                filters: {},
+                formSelection: { tableType: 'declension', selectedCellPaths: ['unrecognized'] },
+              },
+            },
+          },
+        },
+      ],
+    },
+  ];
+  const lesson = lessonAuthoringInputSchema.safeParse({
+    id: 'lesson',
+    title: 'Lesson',
+    description: '',
+    type: 'normal',
+    pages,
+  });
+  const draft = testVersionDraftInputSchema.safeParse({ id: 'version', name: 'Version', pages });
+  for (const result of [lesson, draft]) {
+    expect(result.error?.issues.map(issue => issue.path)).toContainEqual([
+      'pages',
+      0,
+      'items',
+      0,
+      'data',
+      'paradigmConfigs',
+      'noun-declension',
+    ]);
+  }
 });
