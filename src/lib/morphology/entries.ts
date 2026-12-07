@@ -130,6 +130,8 @@ export function canRestoreEntries(answer: string, steps: readonly Step[], pos: E
     const choices = new Set(entryOptions(step, pos, steps).map(option => option.value));
     return entries.every(entry => {
       const value = entryValue(entry, step, pos);
+      // Selecting indeclinable in the editor would lock every other requested linked field.
+      if (value === 'indeclinable' && invariantFields(pos).includes(step) && !entry.invariantStep) return false;
       return !value || choices.has(value);
     });
   });

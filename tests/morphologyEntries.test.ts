@@ -150,6 +150,14 @@ it('keeps old free text editable without truncating, replacing or silently norma
   }
 });
 
+it('restores indeclinable entries only when the linked fields can be selected together', () => {
+  const steps = ['case', 'number', 'gender'] as const;
+  const declensionSteps = ['declension', 'case', 'number'] as const;
+  expect(canRestoreEntries('indeclinable, plural, feminine', steps, 'noun')).toBe(false);
+  expect(canRestoreEntries('indeclinable, indeclinable, neuter', steps, 'noun')).toBe(true);
+  expect(canRestoreEntries('indeclinable declension, nominative, singular', declensionSteps, 'noun')).toBe(true);
+});
+
 it('does not couple gender and number on a participle or a gendered pronoun', () => {
   for (const pos of ['verb', 'pronoun'] as const) {
     for (const step of ['case', 'number', 'gender'] as const) {

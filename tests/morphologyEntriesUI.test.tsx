@@ -448,6 +448,21 @@ describe('section review dropdown entries', () => {
     });
   });
 
+  it('resumes a mixed indeclinable reading of fās exactly as saved in the text field', () => {
+    const prompt = reviewPrompt('fas', {
+      word: 'fās',
+      root_word: 'fās',
+      dictionary_entry: 'fās (indecl., n.)',
+      selected_form: 'fās',
+      steps: ['case', 'number', 'gender'],
+      expectedAnswerCount: 1,
+    });
+    const saved = 'indeclinable, plural, feminine';
+    render(<Review prompts={[prompt]} initial={{ fas: saved }} />);
+
+    expect(screen.getByRole('textbox', { name: 'Identify Case, Number, Gender' })).toHaveValue(saved);
+  });
+
   it('keeps the text field for prompts without a valid part of speech', () => {
     const { entryPartOfSpeech: _omitted, ...legacy } = reviewPrompt('a');
     render(<Review prompts={[legacy, reviewPrompt('b', { entryPartOfSpeech: 'participle' })]} />);
