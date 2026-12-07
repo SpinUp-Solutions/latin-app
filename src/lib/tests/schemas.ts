@@ -291,7 +291,7 @@ export const duplicateStandaloneMockVersionIntoTestInputSchema = z
   })
   .strict();
 export const reorderMockTestsInputSchema = z
-  .object({ mockIds: z.array(firestoreDocumentIdSchema).min(1).max(500) })
+  .object({ mockIds: z.array(firestoreDocumentIdSchema).min(1) })
   .strict()
   .refine(value => new Set(value.mockIds).size === value.mockIds.length, 'Mock IDs must be unique');
 

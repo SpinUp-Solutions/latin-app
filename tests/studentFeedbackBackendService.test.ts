@@ -472,3 +472,31 @@ describe('admin list query', () => {
     ).toThrow(expect.objectContaining({ code: 'FEEDBACK_INVALID_CURSOR' }));
   });
 });
+
+it('projects only report text and review state through the teacher feedback tools', async () => {
+  const { assessmentTools } = await import('@/src/lib/mcp/assessment-tools.server');
+  const db = new FakeDb();
+  seedReport(db, {
+    comments: 'My comment',
+    attachments: [verifiedAttachment],
+    diagnostics: { entryPoint: 'standalone', route: '/private-context' },
+  });
+  const call = (name: string, input: unknown) => assessmentTools.find(tool => tool.name === name)!.run(input, {
+    db: db as never, uid: admin.uid, grantId: 'grant', client: 'claude',
+  });
+  const key = { feedbackId: draftId };
+  const note = await call('add_feedback_note', { ...key, note: 'Teacher note' });
+  const state = await call('set_feedback_state', { ...key, action: 'resolve', reason: 'Corrected' });
+  const detail = await call('get_feedback', key);
+  const list = await call('list_feedback', { status: 'all' });
+  expect(detail).toMatchObject({
+    comments: 'My comment', description: 'Existing report', status: 'resolved',
+    activity: expect.arrayContaining([expect.objectContaining({ note: 'Teacher note' }), expect.objectContaining({ reason: 'Corrected' })]),
+  });
+  expect(list).toMatchObject({ items: [expect.objectContaining({ excerpt: 'Existing report' })] });
+  const output = JSON.stringify({ list, detail, note, state });
+  for (const privateField of ['submitter', 'email', 'actorUid', 'actorDisplayName', 'diagnostics', 'attachment', 'screen.png', '/private-context']) {
+    expect(output).not.toContain(privateField);
+  }
+  expect(db.children(`studentFeedback/${draftId}/activity`).map(([, row]) => row.actorUid)).toEqual([admin.uid, admin.uid]);
+});

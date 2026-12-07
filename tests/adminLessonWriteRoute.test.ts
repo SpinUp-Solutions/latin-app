@@ -35,9 +35,8 @@ jest.mock('@/src/lib/practice-categories/service', () => {
 
   return {
     PracticeCategoryError,
-    practiceCategoryService: {
-      reconcileLessonCategoriesInTransaction: (...args: unknown[]) => mockReconcile(...args),
-      getAssignmentsForLessonIds: jest.fn(),
+    PracticeCategoryService: class {
+      reconcileLessonCategoriesInTransaction = (...args: unknown[]) => mockReconcile(...args);
     },
   };
 });

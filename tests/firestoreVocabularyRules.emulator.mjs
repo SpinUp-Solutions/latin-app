@@ -16,6 +16,13 @@ const environment = await initializeTestEnvironment({
 try {
   const db = environment.authenticatedContext('student-1').firestore();
   const collections = [
+    'oauthClients',
+    'oauthAuthCodes',
+    'oauthGrants',
+    'oauthTokens',
+    'oauthThrottles',
+    'mcpSettings',
+    'mcpAuditLog',
     'learningPathMigrations',
     'vocabulary_pools',
     'vocabulary_words_v5',

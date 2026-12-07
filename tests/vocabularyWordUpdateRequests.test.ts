@@ -1,3 +1,7 @@
+import {
+  VOCABULARY_WORD_REQUESTS_COLLECTION,
+  VOCABULARY_WORD_UPDATE_REQUEST_NOTES_SUBCOLLECTION,
+} from '@/shared/constants/firestore';
 jest.mock('next/server', () => jest.requireActual('./helpers/routeMocks'));
 jest.mock('@/src/lib/verifyAdminAccess', () => ({
   verifyAdminAccess: jest.fn(async () => ({ uid: 'admin-1' })),
@@ -8,6 +12,7 @@ jest.mock('@/src/services/firebase-admin', () => ({
   },
 }));
 
+import { vocabularyTools } from '@/src/lib/mcp/vocabulary-tools.server';
 import { verifyAdminAccess } from '@/src/lib/verifyAdminAccess';
 import { AdminAccessError } from '@/src/lib/admin-access-error';
 import { GET as listRequests, POST as stageRequest } from '@/src/app/api/admin/vocabulary-word-update-requests/route';
@@ -723,4 +728,129 @@ it('requires an admin for every route', async () => {
 
   expect(responses.map(response => response.status)).toEqual([403, 403, 403, 403, 403, 403, 403, 403, 403]);
   expect(mockDb.docs.get(UPDATES)).toBeUndefined();
+});
+
+describe('teacher vocabulary tools', () => {
+  const run = (name: string, input: unknown) =>
+    vocabularyTools
+      .find(tool => tool.name === name)!
+      .run(input, { db: mockDb as never, uid: 'teacher', grantId: 'g', client: 'chatgpt' });
+
+  test('edits a live word without changing server fields or disclosing unrelated stored data', async () => {
+    mockDb.seed(WORDS, 'ardor', { ...liveWord, studentId: 'private', attachments: ['private'] });
+    const result = await run('update_word', {
+      wordId: 'ardor',
+      changes: { translation: 'warmth', createdAt: 'fake', random_index: 0, _deletionPending: true },
+    });
+    expect(result).toMatchObject({
+      translation: 'warmth',
+      definitions: liveWord.definitions,
+      createdAt: liveWord.createdAt.toISOString(),
+      random_index: 0.42,
+    });
+    expect(JSON.stringify(result)).not.toContain('private');
+    expect(mockDb.read(WORDS, 'ardor')).toMatchObject({
+      translation: 'warmth',
+      studentId: 'private',
+      random_index: 0.42,
+    });
+    expect(mockDb.read(WORDS, 'ardor')).not.toHaveProperty('_deletionPending');
+  });
+
+  test('adds and reads notes on an update without exposing the profile or its identifier', async () => {
+    const { id } = (await stage()).body;
+    const note = await run('add_update_request_note', { requestId: id, text: 'Check this form.', createdBy: 'forged' });
+    expect(note).toMatchObject({ text: 'Check this form.' });
+    expect(note).not.toHaveProperty('authorName');
+    const page = await run('list_update_request_notes', { requestId: id });
+    expect(page).toEqual({ notes: [note], truncated: false });
+    expect(
+      mockDb.read(
+        UPDATES + '/' + id + '/' + VOCABULARY_WORD_UPDATE_REQUEST_NOTES_SUBCOLLECTION,
+        (note as { id: string }).id
+      )
+    ).toMatchObject({
+      createdBy: 'teacher',
+    });
+  });
+  test('stages and edits selected fields, rejects stale approval and applies the reviewed proposal', async () => {
+    mockDb.seed(WORDS, 'ardor', { ...liveWord, studentId: 'private', attachments: ['private'] });
+    const { id } = (await run('create_word_update_request', {
+      wordId: 'ardor',
+      changes: { translation: 'warmth', random_index: 0, createdBy: 'forged' },
+    })) as { id: string };
+    const detail = (await run('get_word_update_request', { requestId: id })) as {
+      version: string;
+      liveFingerprint: string;
+    };
+    expect(detail).toMatchObject({
+      proposedWord: { translation: 'warmth', etymology: liveWord.etymology, random_index: 0.42 },
+    });
+    expect(JSON.stringify(detail)).not.toContain('private');
+    expect(mockDb.read(UPDATES, id)?.createdBy).toBe('teacher');
+    const saved = (await run('update_word_update_request', {
+      requestId: id,
+      version: detail.version,
+      changes: { definitions: ['heat'] },
+    })) as { version: string; liveFingerprint: string };
+    await expect(
+      run('approve_word_update_request', {
+        requestId: id,
+        version: detail.version,
+        wordFingerprint: detail.liveFingerprint,
+      })
+    ).rejects.toMatchObject({ code: 'VOCABULARY_UPDATE_CHANGED' });
+    await run('approve_word_update_request', {
+      requestId: id,
+      version: saved.version,
+      wordFingerprint: saved.liveFingerprint,
+    });
+    expect(mockDb.read(WORDS, 'ardor')).toMatchObject({
+      translation: 'warmth',
+      definitions: ['heat'],
+      etymology: liveWord.etymology,
+      random_index: 0.42,
+    });
+  });
+
+  test('rejects a persisted word path when opening, saving or approving a request', async () => {
+    const { id } = (await stage()).body;
+    const original = mockDb.read(UPDATES, id)!;
+    mockDb.seed(UPDATES, id, { ...original, wordId: 'x/notes/y' });
+    await expect(run('get_word_update_request', { requestId: id })).rejects.toMatchObject({
+      code: 'INVALID_VOCABULARY_UPDATE_REQUEST',
+    });
+    await expect(
+      run('approve_word_update_request', { requestId: id, version: 'v', wordFingerprint: 'f' })
+    ).rejects.toMatchObject({ code: 'INVALID_VOCABULARY_UPDATE_REQUEST' });
+    expect(mockDb.read(UPDATES, id)?.status).toBe('pending');
+  });
+
+  test('creates, edits and approves an incoming draft with the authenticated actor', async () => {
+    const draft = (await run('create_word_request', {
+      sourceText: 'et',
+      candidate: { word: 'et', part_of_speech: 'conjunction', confidence: 'high', translation_hint: 'and' },
+      status: 'approved',
+      createdBy: 'other',
+    })) as { id: string };
+    await run('update_word_request', {
+      requestId: draft.id,
+      changes: { translation: 'and also', status: 'approved', random_index: -1 },
+    });
+    const result = (await run('approve_word_request', { requestId: draft.id, confirmedHeadword: 'et' })) as {
+      wordId: string;
+    };
+    expect(mockDb.read(WORDS, result.wordId)).toMatchObject({
+      word: 'et',
+      translation: 'and also',
+      part_of_speech: 'conjunction',
+    });
+    expect(mockDb.read(VOCABULARY_WORD_REQUESTS_COLLECTION, draft.id)).toMatchObject({
+      createdBy: 'teacher',
+      status: 'approved',
+    });
+    await expect(
+      run('update_word_request', { requestId: draft.id, changes: { translation: 'stale' } })
+    ).rejects.toMatchObject({ code: 'VOCABULARY_REQUEST_NOT_PENDING' });
+  });
 });

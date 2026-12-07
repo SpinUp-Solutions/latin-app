@@ -86,6 +86,12 @@ export const BREADCRUMB_ROUTES: BreadcrumbRoute[] = [
     parentHrefs: () => ['/admin/practice-categories'],
   },
   { template: 'practice-categories', crumbs: ['Practice Categories'] },
+  { template: 'ai-connections', crumbs: ['AI connections'] },
+  {
+    template: 'ai-connections/$grantId/audit',
+    crumbs: ['AI connections', 'Audit log'],
+    parentHrefs: () => ['/admin/ai-connections'],
+  },
   { template: 'ai-evaluations', crumbs: ['AI Evaluations'] },
   { template: 'vocab-autocomplete-evaluations', crumbs: ['Vocab Autocomplete Evaluation'] },
   { template: 'diagramming-attempts', crumbs: ['Diagramming Attempts'] },

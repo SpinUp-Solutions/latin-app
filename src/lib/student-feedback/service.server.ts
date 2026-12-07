@@ -25,7 +25,7 @@ import {
 
 const HOUR_MS = 60 * 60 * 1000;
 
-export function feedbackActorName(token: DecodedIdToken, rawProfile: unknown): string | null {
+export function feedbackActorName(token: { uid: string; name?: unknown }, rawProfile: unknown): string | null {
   const profile =
     rawProfile && typeof rawProfile === 'object' && !Array.isArray(rawProfile) ? (rawProfile as Record<string, unknown>) : {};
   const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
@@ -37,6 +37,9 @@ export function feedbackActorName(token: DecodedIdToken, rawProfile: unknown): s
 }
 
 export function parseFeedbackReport(data: unknown, id: string): FeedbackReport {
+  if (data && typeof data === 'object' && '_deletionPending' in data && data._deletionPending) {
+    invalidFeedbackDocument('Feedback report is pending deletion');
+  }
   const parsed = feedbackReportSchema.safeParse(data);
   if (!parsed.success || parsed.data.id !== id) invalidFeedbackDocument('Feedback report data is invalid');
   return parsed.data;
