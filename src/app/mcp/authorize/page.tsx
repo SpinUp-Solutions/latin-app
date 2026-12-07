@@ -1,5 +1,7 @@
+import { TriangleAlert } from 'lucide-react';
 import { consentDetails } from '@/src/lib/oauth/enrollment.server';
 import { OAuthError } from '@/src/lib/oauth/protocol.server';
+import { AuthScreen } from '@/src/app/(auth)/auth-screen';
 import { Consent } from '@/src/app/mcp/authorize/Consent';
 
 export default async function Authorize({
@@ -13,10 +15,18 @@ export default async function Authorize({
   });
   if ('error' in consent) {
     return (
-      <main className="mx-auto max-w-md space-y-4 p-8">
-        <h1 className="text-xl font-semibold">AI connection</h1>
-        <p role="alert">{consent.error}</p>
-      </main>
+      <AuthScreen
+        title="Can’t connect right now"
+        description="This AI connection request couldn’t be completed."
+        showLogo
+        footer="You can close this window and try connecting again from Claude or ChatGPT.">
+        <div
+          role="alert"
+          className="flex gap-3 rounded-lg border border-primary/25 bg-primary/5 px-4 py-3 text-sm text-foreground">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <p>{consent.error}</p>
+        </div>
+      </AuthScreen>
     );
   }
   return <Consent {...consent} />;
