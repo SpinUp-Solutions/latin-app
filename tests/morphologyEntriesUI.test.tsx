@@ -250,7 +250,10 @@ describe('single-field dropdown entries', () => {
     expect(declension).toBeDisabled();
     expect(number).toBeDisabled();
     expect(number).toHaveValue('indeclinable');
-    expect(number).toHaveAccessibleDescription(/Filled in because Case is Indeclinable/);
+    expect(number).toHaveAccessibleDescription(
+      'Filled in because Case is Indeclinable. Change Case to edit Declension and Number.'
+    );
+    expect(declension).toHaveAccessibleDescription(/Declension and Number/);
     expect(entry(1).getByLabelText('Case')).toBeEnabled();
 
     choose(1, 'Case', 'nominative');
@@ -376,7 +379,9 @@ describe('section review dropdown entries', () => {
     const field = reviewField('Identify Case, Number');
 
     expect(screen.queryByRole('button', { name: 'Check' })).not.toBeInTheDocument();
-    expect(screen.getByText(/This form has 2 readings: use Add entry/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
+      /This form has 2 readings: use Add entry/
+    );
     expect(field.getByText('Entry 1')).toBeInTheDocument();
     expect(screen.getByText('Unanswered')).toBeInTheDocument();
 

@@ -143,6 +143,13 @@ function MorphologyAnswerField({
         entries={current.entries ?? restoreEntries(value, steps, partOfSpeech)}
         steps={steps}
         partOfSpeech={partOfSpeech}
+        description={
+          <>
+            Choose a value for each field.
+            {expectedAnswerCount > 1 &&
+              ` This form has ${expectedAnswerCount} readings: use Add entry so each reading has its own entry.`}
+          </>
+        }
         onChange={entries => {
           const answer = serializeEntries(entries, steps, partOfSpeech);
           setLocal({ answer, entries, text: false });
@@ -151,11 +158,6 @@ function MorphologyAnswerField({
         }}
       />
       {!value.trim() && <p className="text-xs text-amber-800">Unanswered</p>}
-      <p className="text-xs text-roman-stone">
-        Choose a value for each field.
-        {expectedAnswerCount > 1 &&
-          ` This form has ${expectedAnswerCount} readings: use Add entry so each reading has its own entry.`}
-      </p>
     </div>
   );
 }

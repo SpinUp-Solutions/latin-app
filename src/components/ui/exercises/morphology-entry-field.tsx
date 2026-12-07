@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useRef } from 'react';
-import { Plus, X } from 'lucide-react';
+import { ChevronDown, Lock, Plus, X } from 'lucide-react';
 import { Button } from '../button';
 import { cn } from '@/src/lib/utils';
 import { formatLabel } from '@/src/utils/label-formatter';
@@ -44,10 +44,28 @@ interface Props {
   /** Accessible name of the whole answer. */
   legend?: string;
   showLegend?: boolean;
+  /** Guidance shown under a visible legend and announced with the group. */
+  description?: React.ReactNode;
 }
 
 const SELECT_CLASSNAME =
-  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed';
+  'h-10 w-full appearance-none truncate rounded-lg border border-slate-300 bg-white pl-3 pr-9 text-sm text-slate-900 shadow-sm transition-colors hover:border-slate-400 focus-visible:border-roman-red focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-roman-red/40 disabled:cursor-not-allowed';
+
+/**
+ * Phones get one row per field with the label beside its dropdown, so values are not cut off. Wider
+ * screens use balanced columns, so no row ends with a lone dropdown where it can be avoided.
+ */
+const GRID_COLUMNS: Record<number, string> = {
+  1: 'sm:max-w-sm',
+  2: 'sm:grid-cols-2',
+  3: 'sm:grid-cols-3',
+  4: 'sm:grid-cols-2 lg:grid-cols-4',
+  5: 'sm:grid-cols-3',
+  6: 'sm:grid-cols-3',
+};
+const MANY_FIELD_COLUMNS = 'sm:grid-cols-3 lg:grid-cols-4';
+
+const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 
 /**
  * One row of dropdowns per entry, one dropdown per configured step. The options depend only on the
@@ -63,6 +81,7 @@ export function MorphologyEntryField({
   disabled,
   legend = 'Your answer',
   showLegend = false,
+  description,
 }: Props) {
   const baseId = useId();
   const fieldRef = useRef<HTMLFieldSetElement>(null);
@@ -95,34 +114,45 @@ export function MorphologyEntryField({
 
   const content = (
     <>
-      <fieldset ref={fieldRef} disabled={disabled} className="space-y-3">
-        <legend className={showLegend ? 'mb-2.5 text-sm font-medium leading-relaxed text-slate-700' : 'sr-only'}>
+      <fieldset
+        ref={fieldRef}
+        disabled={disabled}
+        aria-describedby={description ? `${baseId}-description` : undefined}
+        className="space-y-3 disabled:opacity-60">
+        <legend className={showLegend ? 'text-sm font-medium leading-relaxed text-slate-700' : 'sr-only'}>
           {legend}
         </legend>
+        {description && (
+          <p id={`${baseId}-description`} className="!mt-1 text-xs leading-relaxed text-roman-stone">
+            {description}
+          </p>
+        )}
         {entries.map((entry, index) => {
           const entryLabel = `Entry ${index + 1}`;
           const invariantLabel = entry.invariantStep ? formatLabel(entry.invariantStep) : '';
+          const lockedSteps = steps.filter(step => isEntryFieldLocked(entry, step, partOfSpeech));
+          const noteId = `${baseId}-${index}-locked`;
           return (
-            <fieldset key={index} className="relative rounded-md border border-gray-200 p-3 pt-2">
-              <legend className="px-1 text-sm font-medium text-gray-700">{entryLabel}</legend>
+            <fieldset key={index} className="relative rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4">
+              <legend className="float-left mb-2.5 flex h-7 items-center text-xs font-semibold uppercase tracking-wide text-slate-500">
+                {entryLabel}
+              </legend>
               {entries.length > 1 && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="absolute right-2 top-1 h-8"
+                  className="absolute right-1.5 top-2.5 h-7 gap-1 px-2 font-sans text-xs text-slate-500 hover:bg-red-50 hover:text-roman-red sm:right-2.5 sm:top-3.5"
                   aria-label={`Remove entry ${index + 1}`}
                   onClick={() => remove(index)}>
-                  <X className="h-4 w-4" aria-hidden="true" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                   Remove
                 </Button>
               )}
               <div
                 className={cn(
-                  'grid gap-3',
-                  steps.length > 1 && 'sm:grid-cols-2',
-                  steps.length > 2 && 'lg:grid-cols-3',
-                  entries.length > 1 && 'pt-8 sm:pt-6'
+                  'clear-left grid gap-x-3 gap-y-2 sm:gap-y-3',
+                  GRID_COLUMNS[steps.length] ?? MANY_FIELD_COLUMNS
                 )}>
                 {steps.map(step => {
                   const id = `${baseId}-${index}-${step}`;
@@ -133,37 +163,53 @@ export function MorphologyEntryField({
                   if (value && !options.some(option => option.value === value)) {
                     options.push({ value, label: formatLabel(value) });
                   }
+                  const Icon = locked ? Lock : ChevronDown;
                   return (
-                    <div key={step} className="space-y-1">
-                      <label htmlFor={id} className="block text-sm font-medium text-gray-700">
+                    <div
+                      key={step}
+                      className="grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-3 sm:block">
+                      <label htmlFor={id} className="block truncate text-xs font-medium text-slate-600 sm:mb-1">
                         {formatLabel(step)}
                       </label>
-                      <select
-                        id={id}
-                        value={value}
-                        disabled={locked}
-                        aria-describedby={locked ? `${id}-note` : undefined}
-                        onChange={event => update(index, step, event.target.value)}
-                        className={cn(
-                          SELECT_CLASSNAME,
-                          locked ? 'border-dashed bg-gray-100 text-gray-600 italic' : 'disabled:opacity-50'
-                        )}>
-                        <option value="">Choose…</option>
-                        {options.map(option => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
+                      <div className="relative">
+                        <select
+                          id={id}
+                          value={value}
+                          disabled={locked}
+                          aria-describedby={locked ? noteId : undefined}
+                          onChange={event => update(index, step, event.target.value)}
+                          className={cn(
+                            SELECT_CLASSNAME,
+                            locked && 'border-dashed bg-slate-100 text-slate-500 shadow-none hover:border-slate-300',
+                            !locked && !value && 'text-slate-400'
+                          )}>
+                          <option value="" className="text-slate-400">
+                            Choose…
                           </option>
-                        ))}
-                      </select>
-                      {locked && (
-                        <p id={`${id}-note`} className="text-xs text-gray-500">
-                          Filled in because {invariantLabel} is Indeclinable. Change {invariantLabel} to edit.
-                        </p>
-                      )}
+                          {options.map(option => (
+                            <option key={option.value} value={option.value} className="text-slate-900">
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                        <Icon
+                          className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                          aria-hidden="true"
+                        />
+                      </div>
                     </div>
                   );
                 })}
               </div>
+              {lockedSteps.length > 0 && (
+                <p id={noteId} className="mt-2.5 flex items-start gap-1.5 text-xs leading-relaxed text-slate-500">
+                  <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    Filled in because {invariantLabel} is Indeclinable. Change {invariantLabel} to edit{' '}
+                    {listFormat.format(lockedSteps.map(formatLabel))}.
+                  </span>
+                </p>
+              )}
             </fieldset>
           );
         })}
@@ -174,6 +220,7 @@ export function MorphologyEntryField({
           type="button"
           variant="outline"
           size="sm"
+          className="gap-1.5"
           disabled={disabled}
           onClick={() => {
             focusAddedEntry.current = true;
@@ -183,7 +230,10 @@ export function MorphologyEntryField({
           Add entry
         </Button>
         {hasCheck && (
-          <Button type="submit" disabled={disabled || !canSubmit} className="bg-roman-red text-white hover:bg-red-700">
+          <Button
+            type="submit"
+            disabled={disabled || !canSubmit}
+            className="min-w-24 bg-roman-red text-white hover:bg-red-700">
             Check
           </Button>
         )}
