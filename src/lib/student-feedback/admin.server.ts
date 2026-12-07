@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { DecodedIdToken } from 'firebase-admin/auth';
 import { FieldPath, type Firestore, type Query } from 'firebase-admin/firestore';
 import { adminDb } from '@/src/services/firebase-admin';
 import {
@@ -11,6 +10,7 @@ import {
   FEEDBACK_ADMIN_PAGE_SIZE,
   FEEDBACK_MAX_ACTIVITY_ITEMS,
   feedbackActivitySchema,
+  feedbackUuidSchema,
   type FeedbackActivity,
   type FeedbackAdminAction,
   type FeedbackAdminDetailResponse,
@@ -38,7 +38,7 @@ function encodeCursor(createdAt: string, id: string): string {
 function decodeCursor(value: string): [string, string] {
   try {
     const decoded: unknown = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
-    if (Array.isArray(decoded) && decoded.length === 2 && decoded.every(part => typeof part === 'string')) {
+    if (Array.isArray(decoded) && decoded.length === 2 && typeof decoded[0] === 'string' && feedbackUuidSchema.safeParse(decoded[1]).success) {
       return decoded as [string, string];
     }
   } catch {
@@ -110,28 +110,26 @@ export async function getFeedbackReport(feedbackId: string, db: Firestore = admi
 }
 
 export async function getFeedbackDetail(feedbackId: string, db: Firestore = adminDb): Promise<FeedbackAdminDetailResponse> {
-  const [{ feedback, currentLesson }, activitySnapshot] = await Promise.all([
-    getFeedbackReport(feedbackId, db).then(async feedback => ({
-      feedback,
-      currentLesson: await getCurrentFeedbackLesson(feedback.lesson?.id, db),
-    })),
-    // Read the newest entries so a long history never hides the latest notes and actions.
-    db
-      .collection(STUDENT_FEEDBACK_COLLECTION)
-      .doc(feedbackId)
-      .collection(STUDENT_FEEDBACK_ACTIVITY_SUBCOLLECTION)
-      .orderBy('createdAt', 'desc')
-      .limit(FEEDBACK_MAX_ACTIVITY_ITEMS)
-      .get(),
-  ]);
-  const activity = activitySnapshot.docs
+  const [feedback, activity] = await Promise.all([getFeedbackReport(feedbackId, db), getFeedbackActivity(feedbackId, db)]);
+  const currentLesson = await getCurrentFeedbackLesson(feedback.lesson?.id, db);
+  return { feedback, activity, currentLesson };
+}
+
+export async function getFeedbackActivity(feedbackId: string, db: Firestore) {
+  const activitySnapshot = await db
+    .collection(STUDENT_FEEDBACK_COLLECTION)
+    .doc(feedbackId)
+    .collection(STUDENT_FEEDBACK_ACTIVITY_SUBCOLLECTION)
+    .orderBy('createdAt', 'desc')
+    .limit(FEEDBACK_MAX_ACTIVITY_ITEMS)
+    .get();
+  return activitySnapshot.docs
     .map(document => {
       const parsed = feedbackActivitySchema.safeParse(document.data());
       if (!parsed.success || parsed.data.id !== document.id) invalidFeedbackDocument('Feedback activity data is invalid');
       return parsed.data;
     })
     .reverse();
-  return { feedback, activity, currentLesson };
 }
 
 function statePatch(report: FeedbackReport, action: FeedbackAdminAction) {
@@ -150,7 +148,7 @@ function statePatch(report: FeedbackReport, action: FeedbackAdminAction) {
 type AdminChange = { action: FeedbackAdminAction; reason?: string } | { note: string };
 
 /** Records a state action or a note, with its activity entry, in one transaction. */
-async function recordAdminChange(feedbackId: string, token: DecodedIdToken, change: AdminChange, db: Firestore, nowMs: number) {
+async function recordAdminChange(feedbackId: string, token: { uid: string; name?: unknown }, change: AdminChange, db: Firestore, nowMs: number) {
   const reportRef = db.collection(STUDENT_FEEDBACK_COLLECTION).doc(feedbackId);
   return db.runTransaction(async transaction => {
     const [snapshot, actorSnapshot] = await Promise.all([
@@ -183,7 +181,7 @@ async function recordAdminChange(feedbackId: string, token: DecodedIdToken, chan
 
 export async function updateFeedbackState(
   feedbackId: string,
-  token: DecodedIdToken,
+  token: { uid: string; name?: unknown },
   input: { action: FeedbackAdminAction; reason?: string },
   db: Firestore = adminDb,
   nowMs = Date.now()
@@ -193,7 +191,7 @@ export async function updateFeedbackState(
 
 export async function addFeedbackNote(
   feedbackId: string,
-  token: DecodedIdToken,
+  token: { uid: string; name?: unknown },
   note: string,
   db: Firestore = adminDb,
   nowMs = Date.now()

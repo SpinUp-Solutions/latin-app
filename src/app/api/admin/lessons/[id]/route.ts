@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { LEARNING_UNITS_COLLECTION } from '@/shared/constants/firestore';
+import { getLibraryLesson } from '@/src/lib/learning-units/lesson-library.server';
 import { adminDb } from '@/src/services/firebase-admin';
-import { isLessonDocumentData } from '@/src/lib/learning-units/domain';
 import { verifyAdminAccess } from '@/src/lib/verifyAdminAccess';
 import { routeErrorResponse } from '@/src/lib/route-error-response';
 import { practiceCategoryService } from '@/src/lib/practice-categories/service';
@@ -15,24 +14,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Lesson ID is required' }, { status: 400 });
     }
 
-    const lessonDoc = await adminDb.collection(LEARNING_UNITS_COLLECTION).doc(id).get();
-
-    if (!lessonDoc.exists) {
-      return NextResponse.json({ error: 'Lesson not found' }, { status: 404 });
-    }
-    if (!isLessonDocumentData(lessonDoc.data())) {
-      return NextResponse.json({ error: 'Lesson not found' }, { status: 404 });
-    }
-
-    const assignments = await practiceCategoryService.getLessonCategories(id);
-    const lesson = {
-      id: lessonDoc.id,
-      ...lessonDoc.data(),
-      practiceCategorySelections: assignments.practiceCategorySelections,
-      practiceCategoryIds: assignments.practiceCategoryIds,
-      practiceCategories: assignments.practiceCategories,
-    };
-
+    const lesson = await getLibraryLesson(adminDb, id);
     return NextResponse.json({ lesson });
   } catch (error) {
     return routeErrorResponse(error, 'fetch lesson');

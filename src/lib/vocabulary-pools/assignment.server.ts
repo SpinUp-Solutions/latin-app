@@ -2,6 +2,7 @@ import type { DocumentData, Firestore, Transaction } from 'firebase-admin/firest
 import { DELETED_VOCABULARY_POOL_COLLECTION, VOCABULARY_POOL_COLLECTION } from '@/shared/constants/firestore';
 import { isVocabularyPoolCreationPending } from '@/src/lib/vocabulary-pools/pool-state.server';
 import { DomainError } from '@/src/lib/domain-error';
+import { firestoreDocumentIdSchema } from '@/src/lib/learning-units/schemas';
 
 export class VocabularyPoolAssignmentError extends DomainError {
   constructor(
@@ -74,6 +75,9 @@ export async function assertVocabularyPoolAssignmentsAllowedInTransaction(
 
   const states = await Promise.all(
     [...affectedPoolIds].map(async poolId => {
+      if (!firestoreDocumentIdSchema.safeParse(poolId).success || poolId !== poolId.trim()) {
+        throw new VocabularyPoolAssignmentError('VOCABULARY_POOL_STATE_CONFLICT', 'Invalid vocabulary pool ID');
+      }
       const activeRef = db.collection(VOCABULARY_POOL_COLLECTION).doc(poolId);
       const tombstoneRef = db.collection(DELETED_VOCABULARY_POOL_COLLECTION).doc(poolId);
       const [active, tombstone] = await Promise.all([transaction.get(activeRef), transaction.get(tombstoneRef)]);
@@ -87,10 +91,10 @@ export async function assertVocabularyPoolAssignmentsAllowedInTransaction(
     const nextCount = [...nextSlots.values()].reduce((total, count) => total + count, 0);
     if (nextCount === 0) continue;
     if (active.exists && !tombstone.exists) {
-      if (isVocabularyPoolCreationPending(active.data()) && nextCount > 0) {
+      if (active.data()?._deletionPending || isVocabularyPoolCreationPending(active.data())) {
         throw new VocabularyPoolAssignmentError(
           'VOCABULARY_POOL_PENDING',
-          `Vocabulary pool ${poolId} is still being created and cannot be assigned`
+          `Vocabulary pool ${poolId} is pending a change and cannot be assigned`
         );
       }
       continue;
