@@ -21,7 +21,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "jest",
-    "test:firestore-rules": "firebase emulators:exec --only firestore --project demo-latin-app \"node tests/firestoreVocabularyRules.emulator.mjs && node tests/firestoreFeedbackRules.emulator.mjs && node tests/firestoreTestAttemptRules.emulator.mjs\"",
+    "test:firestore-rules": "firebase emulators:exec --only firestore --project demo-latin-app \"node tests/firestoreVocabularyRules.emulator.mjs && node tests/firestoreFeedbackRules.emulator.mjs && node tests/firestoreTestAttemptRules.emulator.mjs && node tests/firestoreProfileRules.emulator.mjs\"",
     "test:storage-rules": "firebase emulators:exec --only storage --project demo-latin-app \"node tests/storageFeedbackRules.emulator.mjs && jest --runInBand tests/studentFeedbackAttachments.emulator.test.ts\"",
     "test:watch": "jest --watch",
     "test:e2e": "node tests/e2e/preflight.mjs && playwright test",

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { useAppSelector } from '@/src/store/hooks';
 import { useAdminApi } from '@/src/hooks/useAdminApi';
-import { Button } from '../../button';
+import { getSignedAudioUrl } from '@/src/services/lessonAudio';
+import { Button } from '@/src/components/ui/button';
 import { Upload, CheckCircle, Trash2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import AudioPlayButton from '../../core/audio-play-button';
+import AudioPlayButton from '@/src/components/ui/core/audio-play-button';
 
 interface AudioUploadSectionProps {
   audioPath: string | null | undefined;
@@ -19,7 +20,9 @@ export const AudioUploadSection: React.FC<AudioUploadSectionProps> = ({
   contentItemId,
   className = '',
 }) => {
+  const versionId = useAppSelector(state => state.lessonEditor.currentPageDocument?.ownerId);
   const lessonId = useAppSelector(state => state.lessonEditor.currentLesson?.id);
+  const audioOwnerId = versionId ?? lessonId;
   const { makeAdminRequest } = useAdminApi();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -33,17 +36,18 @@ export const AudioUploadSection: React.FC<AudioUploadSectionProps> = ({
   };
 
   const handleUpload = async () => {
-    if (!selectedFile || !lessonId || !contentItemId) return;
+    if (!selectedFile || !audioOwnerId || !contentItemId) return;
 
     setIsUploading(true);
     const toastId = toast.loading('Uploading audio file...');
 
-    const formData = new FormData();
-    formData.append('file', selectedFile);
-    formData.append('lessonId', lessonId);
-    formData.append('contentItemId', contentItemId);
-
     try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('lessonId', audioOwnerId);
+      // Frozen attempts and copied versions retain the exact object URL they received.
+      formData.append('contentItemId', versionId ? crypto.randomUUID() : contentItemId);
+
       const result = await makeAdminRequest('upload-audio', {
         method: 'POST',
         body: formData,
@@ -59,8 +63,30 @@ export const AudioUploadSection: React.FC<AudioUploadSectionProps> = ({
     }
   };
 
+  const openAudioFile = async () => {
+    if (!audioPath) return;
+    // Open during the click so the browser permits the tab while Firebase signs the URL.
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
+      toast.error('Allow pop-ups to open the audio file in a new tab.');
+      return;
+    }
+    tab.opener = null;
+    try {
+      tab.location.replace(await getSignedAudioUrl(audioPath));
+    } catch {
+      tab.close();
+      toast.error('Could not open the audio file. Please try again.');
+    }
+  };
+
   const handleDeleteAudio = async () => {
     if (!audioPath) return;
+    if (versionId) {
+      // Detach from this draft. An earlier delivery may still play the stored file.
+      onAudioPathChange(null);
+      return;
+    }
 
     setIsDeleting(true);
     const toastId = toast.loading('Deleting audio file...');
@@ -98,7 +124,7 @@ export const AudioUploadSection: React.FC<AudioUploadSectionProps> = ({
             </div>
             <Button
               onClick={handleUpload}
-              disabled={!selectedFile || isUploading}
+              disabled={!selectedFile || !audioOwnerId || !contentItemId || isUploading}
               className="px-4 py-2 min-w-[100px]"
               size="sm">
               {isUploading ? (
@@ -124,13 +150,12 @@ export const AudioUploadSection: React.FC<AudioUploadSectionProps> = ({
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-green-800">Audio file uploaded</p>
-                <a
-                  href={audioPath}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={openAudioFile}
                   className="text-sm text-green-600 hover:text-green-800 underline truncate block">
                   {audioPath.split('/').pop()}
-                </a>
+                </button>
               </div>
             </div>
             <div className="flex items-center space-x-2">
@@ -145,6 +170,7 @@ export const AudioUploadSection: React.FC<AudioUploadSectionProps> = ({
                 variant="ghost"
                 size="sm"
                 className="text-red-600 hover:text-red-800 hover:bg-red-50"
+                aria-label="Remove audio"
                 onClick={handleDeleteAudio}
                 disabled={isDeleting}>
                 {isDeleting ? <Loader2 className="animate-spin h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
