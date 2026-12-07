@@ -29,8 +29,14 @@ export function MorphologyPreview({ items }: { items: ResolvedGeneratedItem[] })
             <div className="text-xs text-gray-500">Root: {first.dictionary_entry || first.root_word}</div>
           )}
           <div className="text-sm">
-            {requiredCount} {requiredCount === 1 ? 'reading' : 'readings'} required · {steps.join(', ')}
+            {requiredCount} {requiredCount === 1 ? 'reading' : 'readings'} required ·{' '}
+            {steps.map(step => step.replace(/_/g, ' ')).join(', ')}
           </div>
+          {'entryPartOfSpeech' in first && first.entryPartOfSpeech && (
+            <p className="text-xs text-gray-500">
+              Students start with Entry 1 and use Add entry for each further reading.
+            </p>
+          )}
           <ol className="text-sm">
             {slots.map((readings, index) => (
               <li key={index}>

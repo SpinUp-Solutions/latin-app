@@ -6,8 +6,7 @@ import {
   getAnswerableStepsForWord,
   getFallbackAnswerableStepsForWord,
 } from '@/src/lib/morphology/readings';
-import { stripMacrons } from '@/src/utils/exercises/helpers';
-import { parseIndeclinableSurfaceForms } from '@/src/utils/vocabulary/indeclinableTablePresets';
+import { invariantFields, isInvariantIndeclinableForm } from './invariant';
 
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import type { MorphologyAnswerKey, Reading, ReadingSlot } from './answer-key';
@@ -16,26 +15,6 @@ const getPaths = (word: ExerciseWordResponse) => ({
   primary: word.primary_form_paths || (word.form_path ? [word.form_path] : []),
   optional: word.optional_form_paths || [],
 });
-
-/**
- * True when an indeclinable noun/adjective's selected form is its invariant headword/alternate form
- * (e.g. fās, frūgī, quattuor, positive nēquam, nīl, pote), and false for declined forms stored in
- * the same table (e.g. comparative/superlative nēquior/nēquissimus, oblique nihilī/nihilō, plural mīlia).
- */
-function isInvariantIndeclinableForm(word: ExerciseWordResponse): boolean {
-  if ((word.part_of_speech !== 'noun' && word.part_of_speech !== 'adjective') || word.declension !== 'indeclinable') {
-    return false;
-  }
-  const selectedKey = stripMacrons(word.selected_form || '')
-    .toLowerCase()
-    .trim();
-  if (!selectedKey) return false;
-
-  const headwordForms = parseIndeclinableSurfaceForms(word.root_word || '', word.alternate_form).map(form =>
-    stripMacrons(form).toLowerCase().trim()
-  );
-  return headwordForms.includes(selectedKey);
-}
 
 /**
  * Resolves the answerable steps and syncretic paths for a generated morphology
@@ -67,17 +46,11 @@ export function prepareMorphologyAnswerKey(
   }
   if (!enrichedPrimary.length) return null;
   const enrichedOptional = enrichPathsWithSteps(paths.optional, word, steps).filter(complete);
-  const invariant = isInvariantIndeclinableForm(word);
-  const answerPath = (path: Reading): Reading => {
-    if (!invariant || (path.degree && path.degree !== 'positive')) return path;
-    return {
-      ...path,
-      declension: 'indeclinable',
-      case: 'indeclinable',
-      number: 'indeclinable',
-      ...(word.part_of_speech === 'adjective' ? { gender: 'indeclinable' } : {}),
-    };
-  };
+  const invariantValues = isInvariantIndeclinableForm(word)
+    ? Object.fromEntries(invariantFields(word.part_of_speech).map(step => [step, 'indeclinable']))
+    : null;
+  const answerPath = (path: Reading): Reading =>
+    invariantValues && (!path.degree || path.degree === 'positive') ? { ...path, ...invariantValues } : path;
 
   const seen = new Set<string>();
   const slots = new Map<string, ReadingSlot>();

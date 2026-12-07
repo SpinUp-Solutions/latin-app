@@ -37,6 +37,13 @@ import { narrowFormIdentificationItem, type ResolvedFormIdentificationItem } fro
 import { gradeExercisePercentage } from '@/src/lib/tests/grading';
 import { MISSED_ANSWER_PROGRESSION_DELAY } from '@/src/utils/feedbackDefaults';
 import { revealsHintOrAnswer } from '@/src/utils/feedbackVisibility';
+import {
+  canRestoreEntries,
+  restoreEntries,
+  serializeEntries,
+  type MorphologyEntry,
+} from '@/src/lib/morphology/entries';
+import { entryFieldConfig, MorphologyEntryField } from './morphology-entry-field';
 
 interface Props {
   exercise: GeneratedFormIdentificationExercise;
@@ -97,7 +104,19 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   const firstUnansweredIndex = items.findIndex(item => !restoredAnswers[item.id]?.trim());
   const restoredIndex = firstUnansweredIndex >= 0 ? firstUnansweredIndex : Math.max(items.length - 1, 0);
   const restoredItemId = items[restoredIndex]?.id;
-  const [userAnswer, setUserAnswer] = useState(restoredItemId ? (restoredAnswers[restoredItemId] ?? '') : '');
+  const openingAnswer = restoredItemId ? (restoredAnswers[restoredItemId] ?? '') : '';
+  const [userAnswer, setUserAnswer] = useState(openingAnswer);
+  // The saved or blank answer the current question opened with. It alone chooses between dropdowns and
+  // the text input, so typing never switches the input and unrecognised saved text is kept as typed.
+  const [committedAnswer, setCommittedAnswer] = useState(openingAnswer);
+  // Dropdown rows being edited, including blank rows that do not serialize. Until the student edits,
+  // the rows are restored from the committed answer, so every place that sets the answer also resets them.
+  const [entryDraft, setEntryDraft] = useState<{ itemId: string; entries: MorphologyEntry[] } | null>(null);
+  const setAnswer = (value: string) => {
+    setUserAnswer(value);
+    setCommittedAnswer(value);
+    setEntryDraft(null);
+  };
   const [isProcessing, setIsProcessing] = useState(false);
   const [submittedAnswers, setSubmittedAnswers] = useState<Record<string, string>>(restoredAnswers);
 
@@ -152,9 +171,30 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   const feedbackMessage =
     queueEnabled && isCorrect === false ? queueLevel?.message || 'Incorrect. You’ll try this word again.' : message;
 
+  if (items.length === 0) {
+    return (
+      <ExerciseMessageCard
+        tone="warning"
+        title="No items found"
+        message="No vocabulary words match the configured filters for this exercise."
+      />
+    );
+  }
+
+  const currentItem = itemAt(itemIndex);
+  const config = isSingleField ? entryFieldConfig(currentItem) : null;
+  const entryField = config && canRestoreEntries(committedAnswer, config.steps, config.partOfSpeech) ? config : null;
+  const entryRows = entryField
+    ? entryDraft?.itemId === currentItem.id
+      ? entryDraft.entries
+      : restoreEntries(committedAnswer, entryField.steps, entryField.partOfSpeech)
+    : null;
+  const answerToSubmit =
+    entryField && entryRows ? serializeEntries(entryRows, entryField.steps, entryField.partOfSpeech) : userAnswer;
+
   const handleExerciseReset = () => {
     cancelPendingAdvance();
-    setUserAnswer('');
+    setAnswer('');
     setWordAnswers({});
     setMultiAnswerSlots({});
     setSubmittedAnswers({});
@@ -164,11 +204,8 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   };
 
   const handleSubmit = () => {
-    if (isProcessing || items.length === 0 || !userAnswer.trim() || resetRequired) return;
-    if (currentIndex >= items.length) return;
-
-    const currentItem = itemAt(itemIndex);
-    const nextAnswers = { ...submittedAnswers, [currentItem.id]: userAnswer };
+    if (isProcessing || resetRequired || !answerToSubmit.trim()) return;
+    const nextAnswers = { ...submittedAnswers, [currentItem.id]: answerToSubmit };
     setSubmittedAnswers(nextAnswers);
     setIsProcessing(true);
 
@@ -181,13 +218,13 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     let correct = false;
     if (isSingleField) {
       correct = validateSingleFieldFormIdentificationExercise(
-        userAnswer,
+        answerToSubmit,
         currentItem as SingleFieldFormIdentificationItem
       ).isCorrect;
     } else if (isMultiAnswerMode) {
       const item = currentItem as MultiAnswerFormIdentificationItem;
       const previousSlots = multiAnswerSlots[item.wordId] ?? [];
-      const validation = validateMultiAnswerStep(userAnswer, item, previousSlots.slice(0, item.stepIndex));
+      const validation = validateMultiAnswerStep(answerToSubmit, item, previousSlots.slice(0, item.stepIndex));
       correct = validation.isCorrect;
       if (correct) {
         const slots = [...previousSlots.slice(0, item.stepIndex), validation.answerSlots];
@@ -195,11 +232,11 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       }
     } else {
       const item = currentItem as FormIdentificationItem;
-      correct = validateGeneratedFormIdentificationExercise(userAnswer, item).isCorrect;
+      correct = validateGeneratedFormIdentificationExercise(answerToSubmit, item).isCorrect;
       if (correct) {
         setWordAnswers(previous => ({
           ...previous,
-          [item.wordId]: { ...previous[item.wordId], [item.step]: normalizeAnswer(userAnswer) },
+          [item.wordId]: { ...previous[item.wordId], [item.step]: normalizeAnswer(answerToSubmit) },
         }));
       }
     }
@@ -241,7 +278,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
         });
         goToItem(requeueWord(currentIndex));
       }
-      setUserAnswer('');
+      setAnswer('');
       reset();
       setIsProcessing(false);
     };
@@ -264,23 +301,12 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       return;
     }
     const nextItemId = items[currentIndex + 1]?.id;
-    setUserAnswer(nextItemId ? (submittedAnswers[nextItemId] ?? '') : '');
+    setAnswer(nextItemId ? (submittedAnswers[nextItemId] ?? '') : '');
     setIsProcessing(false);
     reset();
     nextItem();
   };
 
-  if (items.length === 0) {
-    return (
-      <ExerciseMessageCard
-        tone="warning"
-        title="No items found"
-        message="No vocabulary words match the configured filters for this exercise."
-      />
-    );
-  }
-
-  const currentItem = itemAt(itemIndex);
   const nextWordId = items[order[currentIndex + 1]]?.wordId;
   const completedWords =
     new Set(
@@ -349,7 +375,17 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
           </div>
 
           <div className="text-sm text-gray-600">
-            {isSingleField ? (
+            {entryField ? (
+              <>
+                <strong>Question:</strong> Identify the:{' '}
+                <span className="font-medium">{entryField.steps.map(formatLabel).join(', ')}</span>
+                <div className="text-xs text-gray-500 mt-1">
+                  Choose a value for each field.
+                  {getExpectedAnswerCount(currentItem) > 1 &&
+                    ' This form has more than one reading: use Add entry to give each reading its own entry.'}
+                </div>
+              </>
+            ) : isSingleField ? (
               <>
                 <strong>Question:</strong> Identify the:{' '}
                 <span className="font-medium">
@@ -386,19 +422,31 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
             )}
           </div>
 
-          <ExerciseInput
-            value={userAnswer}
-            onChange={setUserAnswer}
-            onSubmit={handleSubmit}
-            placeholder={
-              isSingleField
-                ? `e.g., ${(currentItem as SingleFieldFormIdentificationItem).steps.map(() => 'value').join(',')}${getExpectedAnswerCount(currentItem) > 1 ? ';...' : ''}`
-                : isMultiAnswerMode && (currentItem as MultiAnswerFormIdentificationItem).expectedAnswerCount > 1
-                  ? `e.g., answer1;answer2`
-                  : 'Type your answer...'
-            }
-            disabled={isProcessing || resetRequired}
-          />
+          {entryField && entryRows ? (
+            <MorphologyEntryField
+              entries={entryRows}
+              steps={entryField.steps}
+              partOfSpeech={entryField.partOfSpeech}
+              onChange={entries => setEntryDraft({ itemId: currentItem.id, entries })}
+              onSubmit={handleSubmit}
+              canSubmit={answerToSubmit.trim().length > 0}
+              disabled={isProcessing || resetRequired}
+            />
+          ) : (
+            <ExerciseInput
+              value={userAnswer}
+              onChange={setUserAnswer}
+              onSubmit={handleSubmit}
+              placeholder={
+                isSingleField
+                  ? `e.g., ${(currentItem as SingleFieldFormIdentificationItem).steps.map(() => 'value').join(',')}${getExpectedAnswerCount(currentItem) > 1 ? ';...' : ''}`
+                  : isMultiAnswerMode && (currentItem as MultiAnswerFormIdentificationItem).expectedAnswerCount > 1
+                    ? `e.g., answer1;answer2`
+                    : 'Type your answer...'
+              }
+              disabled={isProcessing || resetRequired}
+            />
+          )}
 
           {/* No hint is passed: a word's definition does not help identify its form. */}
           {!testAnswerMode && (

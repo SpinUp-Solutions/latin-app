@@ -1,7 +1,7 @@
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import type { VerbFormKind } from '@/src/types/api/exercise-word-responses';
 
-const FINITE_MOODS = new Set(['indicative', 'subjunctive', 'imperative']);
+export const FINITE_MOODS: ReadonlySet<string> = new Set(['indicative', 'subjunctive', 'imperative']);
 
 const SUPPORTED_STEPS = {
   finite: ['conjugation', 'verb_form', 'tense', 'voice', 'mood', 'person', 'number'],
@@ -10,6 +10,8 @@ const SUPPORTED_STEPS = {
   gerund: ['conjugation', 'verb_form', 'case'],
   supine: ['conjugation', 'verb_form', 'case'],
 } satisfies Record<VerbFormKind, FormIdentificationStep[]>;
+
+export const VERB_FORM_KINDS = Object.keys(SUPPORTED_STEPS) as VerbFormKind[];
 
 const LABELS: Record<VerbFormKind, string> = {
   finite: 'Finite verb forms',

@@ -397,6 +397,7 @@ function projectSingleFieldFormIdentificationItem(item: SingleFieldFormIdentific
     selected_form: item.selected_form,
     hasSelectedForm: item.hasSelectedForm,
     steps: item.steps,
+    entryPartOfSpeech: item.entryPartOfSpeech,
     expectedAnswerCount: item.primaryFormPaths.length,
   });
 }

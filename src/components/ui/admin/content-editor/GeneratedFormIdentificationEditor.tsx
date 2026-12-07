@@ -102,7 +102,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
             </div>
             <p className="text-xs text-gray-500">
               {isSingleField
-                ? 'Separate the fields of one reading with commas (for example, nom, sg). Separate complete readings with semicolons.'
+                ? 'Students choose each field from a dropdown, one entry per reading, and add or remove entries themselves. Test attempts started before dropdowns keep the typed format: commas between fields, semicolons between readings.'
                 : 'Students answer one step at a time'}
             </p>
           </div>

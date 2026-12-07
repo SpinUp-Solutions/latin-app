@@ -1,0 +1,453 @@
+import React, { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import Morphology from '@/src/components/ui/exercises/generated-form-identification-exercise';
+import { MorphologyPreview } from '@/src/components/ui/admin/content-editor/MorphologyPreview';
+import { SectionAnswerReview } from '@/src/components/ui/test/section-answer-review';
+import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises';
+import type { ExerciseAnswer } from '@/src/types/runtime-mode';
+import type { StudentTestDelivery } from '@/src/types/test';
+import type { SingleFieldFormIdentificationItem } from '@/src/types/exercises/schemas/form-identification';
+import type { FeedbackConfig } from '@/src/types/exercises/base';
+import { VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
+
+// The section review imports the lesson renderer, which loads Firebase; these prompts never use it.
+jest.mock('@/src/components/ui/lesson/content-renderer', () => ({ __esModule: true, default: () => null }));
+
+const continueFeedback: FeedbackConfig = {
+  escalationLevels: [{ message: 'Try again later' }],
+  progressionRules: { autoAdvanceOnCorrect: false, showProgress: true },
+};
+
+const exercise = (
+  feedbackConfig: FeedbackConfig = continueFeedback,
+  retryIncorrectAnswers = true
+): GeneratedFormIdentificationExercise => ({
+  id: 'morphology',
+  type: 'generated-form-identification',
+  title: 'Morphology',
+  instructions: '',
+  feedbackConfig,
+  data: {
+    mode: 'single-field',
+    retryIncorrectAnswers,
+    generatorConfig: { collection: VOCABULARY_WORDS_COLLECTION, wordSource: 'filters', count: 2 },
+    paradigmConfigs: {},
+  },
+});
+
+/** Marked as a newly resolved item; older frozen items have no entryPartOfSpeech. */
+const nounItem = (id: string, overrides: Partial<SingleFieldFormIdentificationItem> = {}) =>
+  ({
+    id,
+    wordId: `word-${id}`,
+    word: 'rēs',
+    root_word: 'rēs',
+    dictionary_entry: 'rēs, reī',
+    selected_form: 'rēs',
+    hasSelectedForm: true,
+    entryPartOfSpeech: 'noun',
+    steps: ['case', 'number'],
+    correctAnswerDisplay: 'nominative, plural; accusative, plural',
+    primaryFormPaths: [
+      { case: 'nominative', number: 'plural' },
+      { case: 'accusative', number: 'plural' },
+    ],
+    optionalFormPaths: [],
+    ...overrides,
+  }) satisfies SingleFieldFormIdentificationItem;
+
+const entry = (index: number) => within(screen.getByRole('group', { name: `Entry ${index}` }));
+const choose = (index: number, field: string, value: string) =>
+  fireEvent.change(entry(index).getByLabelText(field), { target: { value } });
+const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+const addEntry = () => fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+const entryGroups = () => screen.queryAllByRole('group', { name: /^Entry \d+$/ });
+
+afterEach(cleanup);
+
+describe('single-field dropdown entries', () => {
+  it('keeps the original text input for older frozen items without a part of speech', () => {
+    const { entryPartOfSpeech: _omitted, ...legacy } = nounItem('legacy');
+    render(<Morphology exercise={exercise()} resolvedItems={[legacy]} />);
+
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.getByText(/values separated by commas/)).toBeInTheDocument();
+  });
+
+  it('shows one labelled dropdown per configured step and says when a form has several readings', () => {
+    render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
+
+    expect(entryGroups()).toHaveLength(1);
+    const caseSelect = entry(1).getByLabelText('Case');
+    expect(entry(1).getByLabelText('Number')).toBeInTheDocument();
+    const options = within(caseSelect)
+      .getAllByRole('option')
+      .map(option => option.getAttribute('value'));
+    expect(options).toEqual(expect.arrayContaining(['', 'nominative', 'accusative', 'indeclinable']));
+    expect(screen.getByText(/more than one reading: use Add entry/)).toBeInTheDocument();
+    expect(screen.queryByText(/semicolons/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove entry/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
+  });
+
+  it('omits the several-readings hint for a single reading but still allows Add entry', () => {
+    const item = nounItem('a', {
+      primaryFormPaths: [{ case: 'genitive', number: 'singular' }],
+      correctAnswerDisplay: 'genitive, singular',
+    });
+    render(<Morphology exercise={exercise()} resolvedItems={[item]} />);
+
+    expect(screen.getByText('Choose a value for each field.')).toBeInTheDocument();
+    expect(screen.queryByText(/more than one reading/)).not.toBeInTheDocument();
+    addEntry();
+    expect(entryGroups()).toHaveLength(2);
+  });
+
+  it('keeps the text input for an unrecognised part of speech or step', () => {
+    const unknownPos = {
+      ...nounItem('a'),
+      entryPartOfSpeech: 'participle',
+    } as unknown as SingleFieldFormIdentificationItem;
+    const { unmount } = render(<Morphology exercise={exercise()} resolvedItems={[unknownPos]} />);
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    unmount();
+
+    const unknownStep = { ...nounItem('a'), steps: ['case', 'aspect'] } as unknown as SingleFieldFormIdentificationItem;
+    render(<Morphology exercise={exercise()} resolvedItems={[unknownStep]} />);
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('opens saved text the dropdowns cannot show as text, unchanged, without switching while typing', () => {
+    const onAnswer = jest.fn();
+    render(
+      <Morphology
+        exercise={exercise()}
+        runtimeMode="test"
+        resolvedItems={[nounItem('a'), nounItem('b')]}
+        initialAnswer={{ type: 'generated-form-identification', answers: { b: 'nom, pl, extra' } }}
+        onAnswer={onAnswer}
+      />
+    );
+    // The resumed blank question uses dropdowns.
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    choose(1, 'Case', 'genitive');
+    check();
+
+    // The next question opens with its saved mixed-version text, kept exactly in the text input.
+    const input = screen.getByRole('textbox');
+    expect(input).toHaveValue('nom, pl, extra');
+    // Text the dropdowns could show keeps the text input while typing.
+    fireEvent.change(input, { target: { value: 'nominative, plural' } });
+    expect(screen.getByRole('textbox')).toHaveValue('nominative, plural');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    check();
+
+    expect(onAnswer).toHaveBeenLastCalledWith({
+      type: 'generated-form-identification',
+      answers: { a: 'genitive, ', b: 'nominative, plural' },
+    });
+  });
+
+  it('adds and removes entries independently of the answer key and keeps blank rows across rerenders', () => {
+    const { rerender } = render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
+    addEntry();
+    addEntry();
+    addEntry();
+    expect(entryGroups()).toHaveLength(4);
+    expect(entry(4).getByLabelText('Case')).toHaveFocus();
+
+    rerender(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
+    expect(entryGroups()).toHaveLength(4);
+    expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
+
+    choose(3, 'Case', 'genitive');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove entry 2' }));
+    expect(entryGroups()).toHaveLength(3);
+    expect(entry(2).getByLabelText('Case')).toHaveValue('genitive');
+    expect(screen.getByRole('button', { name: 'Add entry' })).toHaveFocus();
+  });
+
+  it('grades the serialized entries with Check and completes the exercise', () => {
+    const onComplete = jest.fn();
+    const onCompletionAccepted = jest.fn();
+    render(
+      <Morphology
+        exercise={exercise()}
+        resolvedItems={[nounItem('a')]}
+        onComplete={onComplete}
+        onCompletionAccepted={onCompletionAccepted}
+      />
+    );
+    choose(1, 'Case', 'accusative');
+    choose(1, 'Number', 'plural');
+    addEntry();
+    choose(2, 'Case', 'nominative');
+    choose(2, 'Number', 'plural');
+    check();
+
+    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+    expect(onCompletionAccepted).toHaveBeenCalledWith(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onComplete).toHaveBeenCalledWith(100);
+  });
+
+  it('submits a meaningful incomplete answer in a test and persists only the committed string', () => {
+    const onAnswer = jest.fn();
+    render(
+      <Morphology
+        exercise={exercise()}
+        runtimeMode="test"
+        resolvedItems={[nounItem('a'), nounItem('b')]}
+        onAnswer={onAnswer}
+      />
+    );
+    addEntry();
+    choose(1, 'Case', 'nominative');
+    expect(onAnswer).not.toHaveBeenCalled();
+    check();
+
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith({
+      type: 'generated-form-identification',
+      answers: { a: 'nominative, ' },
+    });
+    // The next question starts with one blank entry.
+    expect(entryGroups()).toHaveLength(1);
+    expect(entry(1).getByLabelText('Case')).toHaveValue('');
+  });
+
+  it('works with a sanitized test prompt and restores saved entries on resume', () => {
+    const { primaryFormPaths: _p, optionalFormPaths: _o, correctAnswerDisplay: _c, ...prompt } = nounItem('a');
+    const sanitized = { ...prompt, expectedAnswerCount: 2 } as unknown as SingleFieldFormIdentificationItem;
+    render(
+      <Morphology
+        exercise={exercise()}
+        runtimeMode="test"
+        resolvedItems={[sanitized]}
+        initialAnswer={{
+          type: 'generated-form-identification',
+          answers: { a: 'nominative, plural; accusative, plural' },
+        }}
+      />
+    );
+
+    expect(entryGroups()).toHaveLength(2);
+    expect(entry(1).getByLabelText('Case')).toHaveValue('nominative');
+    expect(entry(2).getByLabelText('Case')).toHaveValue('accusative');
+    expect(entry(2).getByLabelText('Number')).toHaveValue('plural');
+  });
+
+  it('marks fields auto-filled by an indeclinable choice and lets the student reverse it', () => {
+    render(
+      <Morphology exercise={exercise()} resolvedItems={[nounItem('a', { steps: ['declension', 'case', 'number'] })]} />
+    );
+    choose(1, 'Case', 'indeclinable');
+
+    const declension = entry(1).getByLabelText('Declension');
+    const number = entry(1).getByLabelText('Number');
+    expect(declension).toBeDisabled();
+    expect(number).toBeDisabled();
+    expect(number).toHaveValue('indeclinable');
+    expect(number).toHaveAccessibleDescription(/Filled in because Case is Indeclinable/);
+    expect(entry(1).getByLabelText('Case')).toBeEnabled();
+
+    choose(1, 'Case', 'nominative');
+    expect(number).toBeEnabled();
+    expect(number).toHaveValue('');
+    expect(declension).toBeEnabled();
+  });
+
+  it('starts a requeued word with one blank entry, even when it is the only word', () => {
+    render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
+    addEntry();
+    choose(1, 'Case', 'genitive');
+    check();
+    expect(screen.getByText('Try again later')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(entryGroups()).toHaveLength(1);
+    expect(entry(1).getByLabelText('Case')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
+  });
+
+  it('resets entries for the next word and on Start over', () => {
+    const resetFeedback: FeedbackConfig = { ...continueFeedback, maxLevelFailures: 1 };
+    render(<Morphology exercise={exercise(resetFeedback, false)} resolvedItems={[nounItem('a'), nounItem('b')]} />);
+
+    choose(1, 'Case', 'nominative');
+    choose(1, 'Number', 'plural');
+    addEntry();
+    choose(2, 'Case', 'accusative');
+    choose(2, 'Number', 'plural');
+    check();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(entryGroups()).toHaveLength(1);
+    expect(entry(1).getByLabelText('Case')).toHaveValue('');
+
+    addEntry();
+    choose(1, 'Case', 'genitive');
+    check();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(entryGroups()).toHaveLength(1);
+    expect(entry(1).getByLabelText('Case')).toHaveValue('');
+  });
+});
+
+describe('teacher preview', () => {
+  it('explains the dropdown entries only for items that use them', () => {
+    const { entryPartOfSpeech: _omitted, ...legacy } = nounItem('legacy', { wordId: 'legacy' });
+    render(<>{MorphologyPreview({ items: [nounItem('a'), legacy] })}</>);
+
+    expect(screen.getAllByText(/Students start with Entry 1 and use Add entry/)).toHaveLength(1);
+    expect(screen.queryByText(/not told/)).not.toBeInTheDocument();
+  });
+});
+
+const reviewDelivery = (prompts: object[]): StudentTestDelivery =>
+  ({
+    versionId: 'v1',
+    pages: [
+      {
+        id: 'page-1',
+        title: 'Section',
+        items: [
+          {
+            id: 'exercise',
+            type: 'generated-form-identification',
+            title: 'Identify forms',
+            instructions: '',
+            maxPoints: 10,
+            feedbackConfig: { escalationLevels: [] },
+            data: { mode: 'single-field' },
+          },
+        ],
+      },
+    ],
+    resolvedExercises: { exercise: { items: prompts } },
+  }) as unknown as StudentTestDelivery;
+
+/** As the test player sanitizes a new single-field item. */
+const reviewPrompt = (id: string, overrides: object = {}) => ({
+  id,
+  wordId: `word-${id}`,
+  word: 'rēs',
+  root_word: 'rēs',
+  dictionary_entry: 'rēs, reī',
+  selected_form: `form-${id}`,
+  hasSelectedForm: true,
+  entryPartOfSpeech: 'noun',
+  steps: ['case', 'number'],
+  expectedAnswerCount: 2,
+  ...overrides,
+});
+
+function Review({
+  prompts,
+  initial = {},
+  changed = jest.fn(),
+}: {
+  prompts: object[];
+  initial?: Record<string, string>;
+  changed?: jest.Mock;
+}) {
+  const [answers, setAnswers] = useState<Record<string, ExerciseAnswer>>({
+    exercise: { type: 'generated-form-identification', answers: initial },
+  });
+  return (
+    <SectionAnswerReview
+      delivery={reviewDelivery(prompts)}
+      answers={answers}
+      onAnswer={event => {
+        changed(event);
+        setAnswers(current => ({ ...current, [event.exerciseId]: event.answer }));
+      }}
+    />
+  );
+}
+
+const reviewField = (label: string) => within(screen.getByRole('group', { name: label }));
+
+describe('section review dropdown entries', () => {
+  it('saves each selection without Check and keeps the count guidance', () => {
+    const changed = jest.fn();
+    render(<Review prompts={[reviewPrompt('a')]} changed={changed} />);
+    const field = reviewField('Identify Case, Number');
+
+    expect(screen.queryByRole('button', { name: 'Check' })).not.toBeInTheDocument();
+    expect(screen.getByText(/This form has 2 readings: use Add entry/)).toBeInTheDocument();
+    expect(field.getByText('Entry 1')).toBeInTheDocument();
+    expect(screen.getByText('Unanswered')).toBeInTheDocument();
+
+    fireEvent.change(field.getByLabelText('Case'), { target: { value: 'nominative' } });
+    expect(changed).toHaveBeenLastCalledWith({
+      exerciseId: 'exercise',
+      answer: { type: 'generated-form-identification', answers: { a: 'nominative, ' } },
+    });
+    expect(screen.queryByText('Unanswered')).not.toBeInTheDocument();
+  });
+
+  it('keeps blank rows across rerenders without saving them, and edits one prompt without clearing another', () => {
+    const changed = jest.fn();
+    render(
+      <Review
+        prompts={[reviewPrompt('a'), reviewPrompt('b', { expectedAnswerCount: 1 })]}
+        initial={{ a: 'nominative, plural', b: 'genitive, singular' }}
+        changed={changed}
+      />
+    );
+    const groups = () => screen.getAllByRole('group', { name: 'Identify Case, Number' });
+    expect(groups()).toHaveLength(2);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add entry' })[0]);
+    expect(changed).not.toHaveBeenCalled();
+    expect(within(groups()[0]).getAllByRole('group', { name: /^Entry \d$/ })).toHaveLength(2);
+
+    // Editing the second prompt rerenders the first; its blank row survives.
+    fireEvent.change(within(groups()[1]).getByLabelText('Number'), { target: { value: 'plural' } });
+    expect(changed).toHaveBeenLastCalledWith({
+      exerciseId: 'exercise',
+      answer: {
+        type: 'generated-form-identification',
+        answers: { a: 'nominative, plural', b: 'genitive, plural' },
+      },
+    });
+    expect(within(groups()[0]).getAllByRole('group', { name: /^Entry \d$/ })).toHaveLength(2);
+
+    const second = within(within(groups()[0]).getByRole('group', { name: 'Entry 2' }));
+    fireEvent.change(second.getByLabelText('Case'), { target: { value: 'accusative' } });
+    fireEvent.change(second.getByLabelText('Number'), { target: { value: 'plural' } });
+    expect(changed).toHaveBeenLastCalledWith({
+      exerciseId: 'exercise',
+      answer: {
+        type: 'generated-form-identification',
+        answers: { a: 'nominative, plural; accusative, plural', b: 'genitive, plural' },
+      },
+    });
+  });
+
+  it('keeps unrecognised saved text in a text field with the original guidance', () => {
+    const changed = jest.fn();
+    render(<Review prompts={[reviewPrompt('a')]} initial={{ a: 'nom, pl, extra' }} changed={changed} />);
+    const input = screen.getByLabelText('Identify Case, Number');
+
+    expect(input).toHaveValue('nom, pl, extra');
+    expect(screen.getByText(/Enter 2 answers separated by semicolons/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'nominative, plural' } });
+    expect(screen.getByLabelText('Identify Case, Number')).toHaveValue('nominative, plural');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(changed).toHaveBeenLastCalledWith({
+      exerciseId: 'exercise',
+      answer: { type: 'generated-form-identification', answers: { a: 'nominative, plural' } },
+    });
+  });
+
+  it('keeps the text field for prompts without a valid part of speech', () => {
+    const { entryPartOfSpeech: _omitted, ...legacy } = reviewPrompt('a');
+    render(<Review prompts={[legacy, reviewPrompt('b', { entryPartOfSpeech: 'participle' })]} />);
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(2);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+});

@@ -6,6 +6,7 @@ import type {
   MultiAnswerFormIdentificationItem,
   SingleFieldFormIdentificationItem,
 } from '@/src/types/exercises/schemas/form-identification';
+import { dropdownPartOfSpeech } from '@/src/lib/morphology/entry-eligibility';
 import { prepareMorphologyAnswerKey } from '@/src/lib/morphology/prepare';
 import { freezeReadings, type MorphologyAnswerKey } from '@/src/lib/morphology/answer-key';
 import { morphologyResponseFormat } from '@/src/lib/morphology/response-format';
@@ -65,6 +66,7 @@ export function createGeneratedFormIdentificationItems(
           {
             ...base,
             id: word.id,
+            entryPartOfSpeech: dropdownPartOfSpeech(word.part_of_speech, key),
             steps,
             correctAnswerDisplay: formatSingleFieldReadings(steps, readings.primaryFormPaths),
             hint: word.definitions?.join('; '),

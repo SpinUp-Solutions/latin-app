@@ -40,6 +40,8 @@ export const FormIdentificationItemSchema = z.object({
 
 export type FormIdentificationItem = z.infer<typeof FormIdentificationItemSchema>;
 
+export const EntryPartOfSpeechSchema = z.enum(['noun', 'adjective', 'verb', 'pronoun']);
+
 export const SingleFieldFormIdentificationItemSchema = z.object({
   id: z.string(),
   wordId: z.string(),
@@ -48,6 +50,8 @@ export const SingleFieldFormIdentificationItemSchema = z.object({
   dictionary_entry: z.string().nullable(),
   selected_form: z.string(),
   hasSelectedForm: z.boolean(),
+  // Absent on older frozen attempts, which retain their original text input.
+  entryPartOfSpeech: EntryPartOfSpeechSchema.optional(),
   steps: z.array(FormIdentificationStepSchema),
   correctAnswerDisplay: z.string(),
   hint: z.string().optional(),

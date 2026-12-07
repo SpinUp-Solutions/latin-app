@@ -20,6 +20,15 @@ import { formatLabel } from '@/src/utils/label-formatter';
 import { ClipboardList } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { cn } from '@/src/lib/utils';
+import {
+  canRestoreEntries,
+  restoreEntries,
+  serializeEntries,
+  type EntryPartOfSpeech,
+  type MorphologyEntry,
+} from '@/src/lib/morphology/entries';
+import { entryFieldConfig, MorphologyEntryField } from '@/src/components/ui/exercises/morphology-entry-field';
+import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 
 const generatedPromptSchema = z.object({
   id: z.string().optional(),
@@ -31,6 +40,8 @@ const generatedPromptSchema = z.object({
   hasSelectedForm: z.boolean().optional(),
   step: z.string().optional(),
   steps: z.array(z.string()).optional(),
+  // Validated by entryFieldConfig; older or unrecognised prompts keep the text field.
+  entryPartOfSpeech: z.unknown().optional(),
   expectedAnswerCount: z.number().optional(),
 });
 const Rich = ({ text }: { text?: string }) => (text ? <SimpleRichDisplay content={text} /> : null);
@@ -70,6 +81,81 @@ function AnswerField({
         />
       )}
       {!value.trim() && <p className="text-xs text-amber-800">Unanswered</p>}
+    </div>
+  );
+}
+
+/**
+ * Dropdown entries for a new single-field prompt. Each selection is the answer; there is no Check.
+ * Only an answer arriving from outside, such as a saved one, decides between dropdowns and text, so
+ * mixed-version text is kept exactly and typing never switches the input.
+ */
+function MorphologyAnswerField({
+  label,
+  value,
+  steps,
+  partOfSpeech,
+  expectedAnswerCount,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  steps: FormIdentificationStep[];
+  partOfSpeech: EntryPartOfSpeech;
+  expectedAnswerCount: number;
+  onChange: (value: string) => void;
+}) {
+  const decide = (answer: string) => ({
+    answer,
+    entries: null as MorphologyEntry[] | null,
+    text: !canRestoreEntries(answer, steps, partOfSpeech),
+  });
+  const [local, setLocal] = React.useState(() => decide(value));
+  let current = local;
+  if (value !== local.answer) {
+    current = decide(value);
+    setLocal(current);
+  }
+
+  if (current.text) {
+    return (
+      <>
+        <AnswerField
+          label={label}
+          value={value}
+          onChange={answer => {
+            setLocal({ ...current, answer });
+            onChange(answer);
+          }}
+        />
+        <p className="text-xs text-roman-stone">
+          Separate fields with commas.{' '}
+          {expectedAnswerCount > 1 ? `Enter ${expectedAnswerCount} answers separated by semicolons.` : ''}
+        </p>
+      </>
+    );
+  }
+  return (
+    <div className="space-y-2.5">
+      <MorphologyEntryField
+        legend={label}
+        showLegend
+        entries={current.entries ?? restoreEntries(value, steps, partOfSpeech)}
+        steps={steps}
+        partOfSpeech={partOfSpeech}
+        onChange={entries => {
+          const answer = serializeEntries(entries, steps, partOfSpeech);
+          setLocal({ answer, entries, text: false });
+          // A blank row changes nothing to save.
+          if (answer !== value) onChange(answer);
+        }}
+      />
+      {!value.trim() && <p className="text-xs text-amber-800">Unanswered</p>}
+      <p className="text-xs text-roman-stone">
+        Choose a value for each field.
+        {expectedAnswerCount > 1 &&
+          ` This form has ${expectedAnswerCount} readings: use Add entry so each reading has its own entry.`}
+      </p>
     </div>
   );
 }
@@ -151,25 +237,36 @@ function ExerciseAnswers({
           {resolved.map(raw => {
             const item = generatedPromptSchema.parse(raw);
             const id = item.id!;
+            const label = `Identify ${item.steps && exercise.data.mode === 'single-field' ? item.steps.map(formatLabel).join(', ') : formatLabel(item.step ?? '')}`;
+            const entryField = exercise.data.mode === 'single-field' ? entryFieldConfig(item) : null;
+            const change = (value: string) =>
+              onChange({ type: 'generated-form-identification', answers: { ...values, [id]: value } });
             return (
               <div key={id} className="space-y-2">
                 <Rich text={item.hasSelectedForm ? item.selected_form : item.dictionary_entry || item.selected_form} />
                 {exercise.data.showDictionaryEntry && item.hasSelectedForm && (
                   <Rich text={item.dictionary_entry || item.root_word} />
                 )}
-                <AnswerField
-                  label={`Identify ${item.steps && exercise.data.mode === 'single-field' ? item.steps.map(formatLabel).join(', ') : formatLabel(item.step ?? '')}`}
-                  value={values[id] ?? ''}
-                  onChange={value =>
-                    onChange({ type: 'generated-form-identification', answers: { ...values, [id]: value } })
-                  }
-                />
-                <p className="text-xs text-roman-stone">
-                  {exercise.data.mode === 'single-field' ? 'Separate fields with commas. ' : ''}
-                  {(item.expectedAnswerCount ?? 1) > 1
-                    ? `Enter ${item.expectedAnswerCount} answers separated by semicolons.`
-                    : ''}
-                </p>
+                {entryField ? (
+                  <MorphologyAnswerField
+                    label={label}
+                    value={values[id] ?? ''}
+                    steps={entryField.steps}
+                    partOfSpeech={entryField.partOfSpeech}
+                    expectedAnswerCount={item.expectedAnswerCount ?? 1}
+                    onChange={change}
+                  />
+                ) : (
+                  <>
+                    <AnswerField label={label} value={values[id] ?? ''} onChange={change} />
+                    <p className="text-xs text-roman-stone">
+                      {exercise.data.mode === 'single-field' ? 'Separate fields with commas. ' : ''}
+                      {(item.expectedAnswerCount ?? 1) > 1
+                        ? `Enter ${item.expectedAnswerCount} answers separated by semicolons.`
+                        : ''}
+                    </p>
+                  </>
+                )}
               </div>
             );
           })}

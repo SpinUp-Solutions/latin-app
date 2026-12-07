@@ -89,16 +89,21 @@ test('submitted review credits an alternate noun reading and exports the result'
   );
   const inputs = page.getByRole('textbox');
   const checks = page.getByRole('button', { name: 'Check', exact: true });
-  for (const [index, values] of [
-    ['acc, sg'],
-    ['acc', 'sg'],
-    ['1st decl.'],
-    ['dative', 'sg'],
-    ['acc', 'pl'],
-  ].entries()) {
+  const firstEntry = page.getByRole('group', { name: 'Entry 1', exact: true });
+  const caseField = firstEntry.getByRole('combobox', { name: 'Case' });
+  const numberField = firstEntry.getByRole('combobox', { name: 'Number' });
+  await caseField.selectOption('indeclinable');
+  await expect(numberField).toBeDisabled();
+  await expect(numberField).toHaveValue('indeclinable');
+  await firstEntry.screenshot({ path: testInfo.outputPath('invariant-entry.png') });
+  await caseField.selectOption('accusative');
+  await expect(numberField).toBeEnabled();
+  await numberField.selectOption('singular');
+  await checks.first().click();
+  for (const [index, values] of [['acc', 'sg'], ['1st decl.'], ['dative', 'sg'], ['acc', 'pl']].entries()) {
     for (const value of values) {
       await inputs.nth(index).fill(value);
-      await checks.nth(index).click();
+      await checks.nth(index + 1).click();
     }
   }
   await expect(page.getByText(/accepted examples|correct answer:/i)).toHaveCount(0);
@@ -130,7 +135,7 @@ test('teacher preview shows selected grammatical alternatives for one required r
   await signIn(page, E2E_USERS.admin, '/admin');
   await page.goto(`/admin/tests/edit/${E2E_IDS.scoreTest}/versions/${E2E_IDS.scoreVersion}/edit`);
   await page.getByRole('button', { name: 'Edit Single field', exact: true }).click();
-  await expect(page.getByText(/Separate the fields of one reading with commas/)).toBeVisible();
+  await expect(page.getByText(/dropdown/i).first()).toBeVisible();
   await page.getByRole('button', { name: /Preview Sample Items/ }).click();
   await expect(page.getByText(/1 reading required/)).toBeVisible();
   const answer = page.getByText('Answer:', { exact: true }).locator('..');
