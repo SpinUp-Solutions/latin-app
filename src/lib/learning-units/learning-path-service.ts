@@ -1,3 +1,4 @@
+import { readCurriculumDocuments } from '@/src/lib/learning-units/curriculum-reads.server';
 import type { DocumentSnapshot, Firestore, Transaction } from 'firebase-admin/firestore';
 import {
   DEFAULT_LEARNING_PATH_ID,
@@ -343,7 +344,10 @@ export class LearningPathService {
   ): Promise<Record<string, LearningPathLessonIssue[]>> {
     if (!path || path.unitIds.length === 0) return {};
 
-    const snapshots = await this.db.getAll(...path.unitIds.map(unitId => this.units.doc(unitId)));
+    const snapshots = await readCurriculumDocuments(
+      this.db,
+      path.unitIds.map(unitId => this.units.doc(unitId))
+    );
     const issuesById: Record<string, LearningPathLessonIssue[]> = {};
 
     snapshots.forEach(snapshot => {
@@ -368,15 +372,32 @@ export class LearningPathService {
     };
   }
 
-  private async validateDesiredUnits(transaction: Transaction, unitIds: string[]): Promise<void> {
+  private async validateDesiredUnits(
+    transaction: Transaction,
+    unitIds: string[],
+    previouslyPlaced?: Set<string>
+  ): Promise<void> {
     // Firestore requires at least one document reference for getAll. An empty
     // path is valid, and must still reach the complete graph validation below.
-    const snapshots = unitIds.length ? await transaction.getAll(...unitIds.map(unitId => this.units.doc(unitId))) : [];
+    const snapshots = await readCurriculumDocuments(
+      transaction,
+      unitIds.map(unitId => this.units.doc(unitId))
+    );
     const tests: Extract<LearningUnit, { kind: 'test' }>[] = [];
 
     for (const snapshot of snapshots) {
       const unit = parseLearningPathPlacementUnit(snapshot);
+      if (snapshot.data()?._deletionPending) {
+        throw new LearningPathServiceError('INELIGIBLE_LEARNING_UNIT', 'This unit is pending deletion', 409);
+      }
       if (unit.kind === 'lesson') {
+        if (previouslyPlaced && !previouslyPlaced.has(unit.id) && snapshot.data()?.isLive !== true) {
+          throw new LearningPathServiceError(
+            'INELIGIBLE_LEARNING_UNIT',
+            'Publish this lesson in the admin UI before adding it to the path',
+            409
+          );
+        }
         if (unit.type !== 'normal') {
           throw new LearningPathServiceError(
             'INELIGIBLE_LEARNING_UNIT',
@@ -398,12 +419,13 @@ export class LearningPathService {
     }
 
     const versionIds = [...new Set(tests.flatMap(test => test.rotationVersions.map(item => item.versionId)))];
-    const versionSnapshots = versionIds.length
-      ? await transaction.getAll(...versionIds.map(versionId => this.versions.doc(versionId)))
-      : [];
+    const versionSnapshots = await readCurriculumDocuments(
+      transaction,
+      versionIds.map(versionId => this.versions.doc(versionId))
+    );
     const validVersionIds = new Set<string>();
     for (const snapshot of versionSnapshots) {
-      if (isStoredVersionReadyForStudentVisibility(snapshot)) {
+      if (!snapshot.data()?._deletionPending && isStoredVersionReadyForStudentVisibility(snapshot)) {
         validVersionIds.add(snapshot.id);
       }
     }
@@ -458,7 +480,11 @@ export class LearningPathService {
     }
   }
 
-  async save(input: SaveLearningPathInput, actorId: string): Promise<LearningPathDocument> {
+  async save(
+    input: SaveLearningPathInput,
+    actorId: string,
+    options?: { requirePublishedAdditions: boolean }
+  ): Promise<LearningPathDocument> {
     const parsedInput = saveLearningPathInputSchema.parse(input);
 
     return runVocabularyContentMutation(this.db, async transaction => {
@@ -479,7 +505,11 @@ export class LearningPathService {
         );
       }
 
-      await this.validateDesiredUnits(transaction, parsedInput.unitIds);
+      await this.validateDesiredUnits(
+        transaction,
+        parsedInput.unitIds,
+        options?.requirePublishedAdditions ? new Set(currentPath.unitIds) : undefined
+      );
 
       const updatedPath: LearningPathDocument = {
         id: 'default',

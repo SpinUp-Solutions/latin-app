@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
-import type { DocumentData, DocumentSnapshot, Firestore, Transaction } from 'firebase-admin/firestore';
-import { z } from 'zod';
+import { POOL_TRANSACTION_CONTENT_WRITES } from '@/src/lib/vocabulary-pools/limits';
 import {
   DELETED_VOCABULARY_POOL_COLLECTION,
   VOCABULARY_POOL_COLLECTION,
@@ -16,15 +14,15 @@ import {
   runVocabularyContentExclusiveMutation,
   runVocabularyContentMutation,
 } from '@/src/lib/vocabulary-pools/sync-lock.server';
+import { vocabularyDocumentId as documentId } from '@/src/lib/vocabulary/document.server';
 import { buildPoolSearchTokens } from '@/src/utils/vocabularyPoolSummary';
+import type { DocumentData, DocumentSnapshot, Firestore, Transaction } from 'firebase-admin/firestore';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
 
 export const MAX_LINKED_POOL_SOURCES = 100;
 export const MAX_LINKED_POOL_GRAPH_SIZE = 500;
 const MAX_POOL_BYTES = 900 * 1024;
-const documentId = z
-  .string()
-  .min(1)
-  .refine(id => Boolean(id.trim()) && !['.', '..'].includes(id) && !id.includes('/'));
 export const sourcePoolIdsSchema = z
   .array(documentId)
   .max(MAX_LINKED_POOL_SOURCES)
@@ -32,6 +30,12 @@ export const sourcePoolIdsSchema = z
 const wordIdsSchema = z.array(documentId).transform(ids => [...new Set(ids)]);
 const conflict = (message: string, code = 'VOCABULARY_POOL_LINK_INVALID') =>
   new VocabularyPoolStateError(message, code);
+
+export function storedPoolWordIds(value: unknown): string[] {
+  const result = z.array(documentId).safeParse(value);
+  if (!result.success) throw conflict('Pool contains invalid word references.');
+  return result.data;
+}
 
 export function poolSourceIds(data: DocumentData): string[] {
   const parsed = sourcePoolIdsSchema.safeParse(data.sourcePoolIds === undefined ? [] : data.sourcePoolIds);
@@ -211,12 +215,12 @@ export async function createLinkedVocabularyPool(
       if (snapshots.some(snapshot => !snapshot.exists || snapshot.data()?._deletionPending))
         throw conflict('Cannot include missing words or words pending deletion.', 'VOCABULARY_POOL_WORDS_MISSING');
     };
-    for (let offset = 0; offset < wordDocIds.length; offset += 200) {
+    for (let offset = 0; offset < wordDocIds.length; offset += POOL_TRANSACTION_CONTENT_WRITES) {
       await runVocabularyContentMutation(
         db,
         async transaction => {
           const refs = wordDocIds
-            .slice(offset, offset + 200)
+            .slice(offset, offset + POOL_TRANSACTION_CONTENT_WRITES)
             .map(wordId => db.collection(VOCABULARY_WORDS_COLLECTION).doc(wordId));
           const snapshots = await transaction.getAll(...refs);
           validateWords(snapshots);
@@ -260,6 +264,7 @@ type MembershipInput = {
   directWordDocIds?: unknown;
   sourcePoolIds?: unknown;
   addWordDocIds?: string[];
+  wordDelta?: { add: string[]; remove: string[] };
 };
 
 /** Small changes are atomic; larger direct-word revision sets are batched under the sync lock. */
@@ -290,6 +295,18 @@ export async function updateLinkedPoolMembership(
         );
       const priorDirect = new Set<string>(data.wordDocIds);
       nextWords = submitted.filter(id => !inherited.includes(id) || priorDirect.has(id));
+    }
+    if (input.wordDelta) {
+      const removed = new Set(wordIdsSchema.parse(input.wordDelta.remove));
+      const added = wordIdsSchema.parse(input.wordDelta.add);
+      if (added.some(id => removed.has(id))) throw conflict('A word cannot be added and removed in the same edit.');
+      const inherited = new Set<string>(current.inheritedWordDocIds);
+      if ([...removed].some(id => inherited.has(id)))
+        throw conflict('Remove inherited words in their source pool.', 'VOCABULARY_POOL_INHERITED_WORD');
+      nextWords = [
+        ...storedPoolWordIds(data.wordDocIds).filter(id => !removed.has(id)),
+        ...added.filter(id => !inherited.has(id)),
+      ];
     }
     const invalidIds: string[] = [];
     let duplicateCount = 0;
@@ -341,7 +358,7 @@ export async function updateLinkedPoolMembership(
     });
   const single = await runVocabularyContentMutation(db, async transaction => {
     const next = await plan(transaction);
-    if (next.additions.length + next.links.writeCount + 1 > 200) return null;
+    if (next.additions.length + next.links.writeCount + 1 > POOL_TRANSACTION_CONTENT_WRITES) return null;
     const words = await validate(transaction, next.links.effective.wordDocIds);
     const additions = new Set(next.additions);
     revise(
@@ -355,11 +372,14 @@ export async function updateLinkedPoolMembership(
   if (single) return single;
   return runVocabularyContentExclusiveMutation(db, async lockOwnerId => {
     const initial = await runVocabularyContentMutation(db, plan, { lockOwnerId });
-    for (let offset = 0; offset < initial.additions.length; offset += 200) {
+    for (let offset = 0; offset < initial.additions.length; offset += POOL_TRANSACTION_CONTENT_WRITES) {
       await runVocabularyContentMutation(
         db,
         async transaction => {
-          revise(transaction, await validate(transaction, initial.additions.slice(offset, offset + 200)));
+          revise(
+            transaction,
+            await validate(transaction, initial.additions.slice(offset, offset + POOL_TRANSACTION_CONTENT_WRITES))
+          );
         },
         { lockOwnerId }
       );

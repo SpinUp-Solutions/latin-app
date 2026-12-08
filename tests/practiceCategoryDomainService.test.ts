@@ -572,7 +572,9 @@ describe('practice category scoped mutations', () => {
           ? snapshot('prod-content-to-dev')
           : target.collection === 'practiceCategories'
             ? snapshot('category-1', categoryWithTags)
-            : snapshot(target.id ?? 'membership-1', membership())
+            : target.collection === 'lessons'
+              ? snapshot('lesson-1', { type: 'vocab' })
+              : snapshot(target.id ?? 'membership-1', membership())
       ),
       update,
     };

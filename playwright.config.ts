@@ -12,6 +12,8 @@ process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
 process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199';
 process.env.GCLOUD_PROJECT = 'demo-latin-app';
+process.env.MCP_ORIGIN = process.env.PLAYWRIGHT_TEST_BASE_URL || 'http://localhost:3000';
+process.env.MCP_DISABLED = 'false';
 
 const config: PlaywrightTestConfig = {
   testDir: './tests/e2e',

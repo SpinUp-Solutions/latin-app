@@ -3,7 +3,7 @@ type StoredDocument = Record<string, unknown>;
 type DocumentRef = { kind: 'document'; collection: string; id: string; get: () => Promise<DocumentSnapshot> };
 type QueryState = {
   collection: string;
-  filters: Array<[string, unknown]>;
+  filters: Array<[string, '==' | 'in', unknown]>;
   selectedFields?: string[];
   orderings: Array<[string, 'asc' | 'desc']>;
   limitCount?: number;
@@ -18,6 +18,7 @@ type QueryRef = QueryState & {
   get: () => Promise<{ docs: DocumentSnapshot[] }>;
 };
 type DocumentSnapshot = {
+  ref: DocumentRef;
   id: string;
   exists: boolean;
   data: () => StoredDocument | undefined;
@@ -86,6 +87,7 @@ export class FakeFirestore {
         : stored;
     return {
       id,
+      ref: this.collection(collection).doc(id),
       exists: Boolean(stored),
       data: () => (projected ? clone(projected) : undefined),
     };
@@ -94,7 +96,10 @@ export class FakeFirestore {
   private executeQuery(state: QueryState) {
     const documents = this.documents.get(state.collection) ?? new Map<string, StoredDocument>();
     let entries = [...documents.entries()].filter(([, document]) =>
-      state.filters.every(([field, expected]) => fieldValue(document, field) === expected)
+      state.filters.every(([field, operator, expected]) => {
+        const actual = fieldValue(document, field);
+        return operator === 'in' ? Array.isArray(expected) && expected.includes(actual) : actual === expected;
+      })
     );
     for (const [field, direction] of [...state.orderings].reverse()) {
       entries = entries.sort((left, right) => {
@@ -105,7 +110,11 @@ export class FakeFirestore {
       });
     }
     if (state.limitCount !== undefined) entries = entries.slice(0, state.limitCount);
-    return { docs: entries.map(([id]) => this.snapshot(state.collection, id, state.selectedFields)) };
+    return {
+      empty: entries.length === 0,
+      size: entries.length,
+      docs: entries.map(([id]) => this.snapshot(state.collection, id, state.selectedFields)),
+    };
   }
 
   private query(
@@ -117,8 +126,8 @@ export class FakeFirestore {
       kind: 'query',
       ...state,
       where: (field, operator, value) => {
-        if (operator !== '==') throw new Error(`Unsupported fake query operator ${operator}`);
-        return make({ filters: [...state.filters, [field, value]] });
+        if (operator !== '==' && operator !== 'in') throw new Error(`Unsupported fake query operator ${operator}`);
+        return make({ filters: [...state.filters, [field, operator, value]] });
       },
       select: (...fields) => {
         const entry = { collection: state.collection, selectedFields: fields, limitUsed: false };
@@ -158,12 +167,15 @@ export class FakeFirestore {
     });
   };
 
+  getAll = (...refs: DocumentRef[]) => Promise.all(refs.map(ref => ref.get()));
+
   runTransaction = <T>(callback: (transaction: unknown) => Promise<T>): Promise<T> => {
     const execute = async (retryCount = 0): Promise<T> => {
       if (retryCount > 5) throw new Error('Fake transaction retry limit exceeded');
       this.transactionCallbackCount += 1;
       const readVersions = new Map<string, number>();
-      const writes: Array<{ mode: 'create' | 'set' | 'delete'; ref: DocumentRef; value?: StoredDocument }> = [];
+      const writes: Array<{ mode: 'create' | 'set' | 'delete' | 'update'; ref: DocumentRef; value?: StoredDocument }> =
+        [];
       const assertReadsPrecedeWrites = () => {
         if (writes.length > 0) throw new Error('Fake transaction read after a write was queued');
       };
@@ -191,6 +203,7 @@ export class FakeFirestore {
         },
         create: (ref: DocumentRef, value: StoredDocument) => writes.push({ mode: 'create', ref, value: clone(value) }),
         set: (ref: DocumentRef, value: StoredDocument) => writes.push({ mode: 'set', ref, value: clone(value) }),
+        update: (ref: DocumentRef, value: StoredDocument) => writes.push({ mode: 'update', ref, value: clone(value) }),
         delete: (ref: DocumentRef) => writes.push({ mode: 'delete', ref }),
       };
 
@@ -203,7 +216,10 @@ export class FakeFirestore {
       for (const write of writes) {
         const documents = this.documents.get(write.ref.collection) ?? new Map<string, StoredDocument>();
         if (write.mode === 'create' && documents.has(write.ref.id)) throw new Error('Document already exists');
-        if (write.mode === 'delete') documents.delete(write.ref.id);
+        if (write.mode === 'update' && !documents.has(write.ref.id)) throw new Error('Document does not exist');
+        if (write.mode === 'update')
+          documents.set(write.ref.id, { ...documents.get(write.ref.id), ...clone(write.value!) });
+        else if (write.mode === 'delete') documents.delete(write.ref.id);
         else documents.set(write.ref.id, clone(write.value!));
         this.documents.set(write.ref.collection, documents);
         this.incrementVersion(write.ref.collection, write.ref.id);

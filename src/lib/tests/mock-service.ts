@@ -27,11 +27,18 @@ import type {
 import type { StudentPastMockResult } from '@/src/types/test-results';
 import { regeneratePageIds } from '@/src/utils/idUtils';
 import { assertVocabularyPoolAssignmentsAllowedInTransaction } from '@/src/lib/vocabulary-pools/assignment.server';
-import { runVocabularyContentMutation } from '@/src/lib/vocabulary-pools/sync-lock.server';
+import {
+  runVocabularyContentExclusiveMutation,
+  runVocabularyContentMutation,
+} from '@/src/lib/vocabulary-pools/sync-lock.server';
 import { getStudentMockResultId, TestAttemptService, type StudentAttemptSummaries } from './attempt-service';
 import { TestServiceError } from './errors';
 import {
   assertVersionReadyForStudentVisibility,
+  assertSettingsRevision,
+  assertVersionRevision,
+  buildVersionDraft,
+  parseVersionDraftSnapshot,
   buildVersion,
   configurationError,
   getVersionSummaries,
@@ -169,7 +176,12 @@ export class MockTestService {
     });
   }
 
-  async updateActiveMockVersion(mockId: string, input: UpdateTestVersionInput, actorId: string): Promise<TestVersion> {
+  async updateActiveMockVersion(
+    mockId: string,
+    input: UpdateTestVersionInput,
+    actorId: string,
+    expectedRevision?: string
+  ): Promise<TestVersion> {
     const changes = updateTestVersionInputSchema.parse(input);
     const mockRef = this.mocks.doc(mockId);
     return runVocabularyContentMutation(this.db, async transaction => {
@@ -182,6 +194,7 @@ export class MockTestService {
         );
       const versionRef = this.versions.doc(mock.versionId);
       const current = parseVersionSnapshot(await transaction.get(versionRef));
+      assertVersionRevision(current, expectedRevision);
       const version = buildVersion(
         this.now,
         {
@@ -744,7 +757,8 @@ export class MockTestService {
   async duplicateStandaloneMockVersionIntoTest(
     mockId: string,
     input: DuplicateStandaloneMockVersionIntoTestInput,
-    actorId: string
+    actorId: string,
+    mode: 'rotation' | 'draft' = 'rotation'
   ) {
     const { testId, requestId } = duplicateStandaloneMockVersionIntoTestInputSchema.parse(input);
     const versionId = `copy-${fingerprint([mockId, testId, requestId]).slice(0, 48)}`;
@@ -767,6 +781,13 @@ export class MockTestService {
           'Only an active standalone mock can be duplicated into normal rotation',
           409
         );
+      if (mode === 'draft' && targetDraftSnapshot.exists && !targetSnapshot.exists) {
+        const version = parseVersionDraftSnapshot(targetDraftSnapshot);
+        if (version.testId === testId) return { version, test, mock };
+      }
+      if (mode === 'draft' && targetSnapshot.exists) {
+        throw new TestServiceError('TEST_VERSION_ALREADY_EXISTS', 'The copy ID is already in use', 409);
+      }
       if (targetSnapshot.exists) {
         const existing = parseVersionSnapshot(targetSnapshot);
         if (!test.rotationVersions.some(reference => reference.versionId === versionId)) {
@@ -784,19 +805,19 @@ export class MockTestService {
         const regenerated = regeneratePageIds(page, {}).page;
         return { ...regenerated, title: page.title };
       });
-      const version = buildVersion(
-        this.now,
-        {
-          id: versionId,
-          name: `${source.name} (Copy)`,
-          pages,
-          vocabularyPoolId: source.vocabularyPoolId,
-        },
-        actorId
-      );
+      const versionInput = {
+        id: versionId,
+        name: `${source.name} (Copy)`,
+        pages,
+        vocabularyPoolId: source.vocabularyPoolId,
+      };
+      const version =
+        mode === 'draft'
+          ? buildVersionDraft(this.now, testId, versionInput, actorId)
+          : buildVersion(this.now, versionInput, actorId);
       const updatedTest = testUnitSchema.parse({
         ...test,
-        rotationVersions: [...test.rotationVersions, { versionId }],
+        rotationVersions: mode === 'draft' ? test.rotationVersions : [...test.rotationVersions, { versionId }],
         updatedAt: this.now(),
         updatedBy: actorId,
       }) as TestUnit;
@@ -807,18 +828,24 @@ export class MockTestService {
         version
       );
       applyVocabularyPoolAssignmentRevisions();
-      transaction.create(targetVersionRef, version);
+      transaction.create(mode === 'draft' ? targetDraftRef : targetVersionRef, version);
       transaction.set(this.units.doc(testId), updatedTest);
       return { version, test: updatedTest, mock };
     });
   }
 
-  async updateMock(mockId: string, input: UpdateMockTestInput, actorId: string): Promise<MockTest> {
+  async updateMock(
+    mockId: string,
+    input: UpdateMockTestInput,
+    actorId: string,
+    expectedSettingsRevision?: string
+  ): Promise<MockTest> {
     const changes = updateMockTestInputSchema.parse(input);
     const ref = this.mocks.doc(mockId);
     return runVocabularyContentMutation(this.db, async transaction => {
       const ordering = await transaction.get(this.mockOrdering);
       const current = parseMockSnapshot(await transaction.get(ref));
+      assertSettingsRevision(current, expectedSettingsRevision);
       if (current.status !== 'active' && changes.isLive)
         throw new TestServiceError(
           'MOCK_TEST_INVALID_OPERATION',
@@ -852,23 +879,59 @@ export class MockTestService {
 
   async reorderMocks(input: ReorderMockTestsInput, actorId: string): Promise<MockTest[]> {
     const { mockIds } = reorderMockTestsInputSchema.parse(input);
-    return runVocabularyContentMutation(this.db, async transaction => {
-      const ordering = await transaction.get(this.mockOrdering);
-      const scope = await this.readLiveMockOrderScope(transaction);
-      const mocks = scope.docs.map(parseMockSnapshot);
-      if (mocks.length !== mockIds.length || !mockIds.every(id => mocks.some(mock => mock.id === id)))
-        throw new TestServiceError(
-          'MOCK_TEST_INVALID_OPERATION',
-          'Reordering requires the complete current live mock scope',
-          409
-        );
-      const byId = new Map(mocks.map(mock => [mock.id, mock]));
-      const updated = mockIds.map((id, mockOrder) =>
-        this.buildMock({ ...byId.get(id)!, mockOrder }, actorId, byId.get(id)!)
+    const writeRange = (start: number, end: number, lockOwnerId?: string) =>
+      runVocabularyContentMutation(
+        this.db,
+        async transaction => {
+          const ordering = await transaction.get(this.mockOrdering);
+          const scope = await this.readLiveMockOrderScope(transaction);
+          const mocks = scope.docs.map(parseMockSnapshot);
+          const byId = new Map(mocks.map(mock => [mock.id, mock]));
+          if (mocks.length !== mockIds.length || !mockIds.every(id => byId.has(id))) {
+            throw new TestServiceError(
+              'MOCK_TEST_INVALID_OPERATION',
+              'Reordering requires the complete current live mock scope',
+              409
+            );
+          }
+          const positions = new Map(mocks.map(mock => [mock.mockOrder!, mock.id]));
+          // Legacy scopes with duplicate positions converge by assigning each target
+          // directly. For valid orders, swap positions to keep every batch usable.
+          const uniqueOrder = positions.size === mocks.length;
+          const changed = new Set<string>();
+          for (let index = start; index < end; index++) {
+            const target = byId.get(mockIds[index])!;
+            const previous = target.mockOrder!;
+            const occupantId = positions.get(index);
+            if (uniqueOrder && previous !== index) {
+              positions.delete(previous);
+              if (occupantId) {
+                const displaced = byId.get(occupantId)!;
+                byId.set(occupantId, this.buildMock({ ...displaced, mockOrder: previous }, actorId, displaced));
+                positions.set(previous, occupantId);
+                changed.add(occupantId);
+              }
+            }
+            positions.set(index, target.id);
+            byId.set(target.id, this.buildMock({ ...target, mockOrder: index }, actorId, target));
+            changed.add(target.id);
+          }
+          for (const id of changed) transaction.set(this.mocks.doc(id), byId.get(id)!);
+          this.touchMockOrdering(transaction, actorId, ordering);
+          return mockIds.map(id => byId.get(id)!);
+        },
+        { lockOwnerId }
       );
-      updated.forEach(mock => transaction.set(this.mocks.doc(mock.id), mock));
-      this.touchMockOrdering(transaction, actorId, ordering);
-      return updated;
+
+    // Reserve writes for the ordering revision and MCP audit entry. A swap
+    // touches at most two mocks, so 99 positions fit per exclusive batch.
+    if (mockIds.length <= 198) return writeRange(0, mockIds.length);
+    return runVocabularyContentExclusiveMutation(this.db, async lockOwnerId => {
+      let ordered: MockTest[] = [];
+      for (let start = 0; start < mockIds.length; start += 99) {
+        ordered = await writeRange(start, Math.min(start + 99, mockIds.length), lockOwnerId);
+      }
+      return ordered;
     });
   }
 }

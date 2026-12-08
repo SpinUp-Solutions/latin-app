@@ -1,42 +1,8 @@
-import { VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
-import { NextRequest, NextResponse } from 'next/server';
-import { adminDb } from '@/src/services/firebase-admin';
-import type { Query } from 'firebase-admin/firestore';
-import { VocabularyWordSchema } from '@/shared/types/vocabulary/schemas';
-import { WordTypeSchema } from '@/shared/types/vocabulary/schemas/enums';
-import { serializeVocabularyWord } from '@/src/lib/vocabulary/word-serialization.server';
-import { stripMacrons } from '@/src/utils/exercises/helpers';
-import { canonicalHeadwordKey, HEADWORD_KEY_FIELD } from '@/src/utils/vocabulary/headword';
-import { verifyAdminAccess } from '@/src/lib/verifyAdminAccess';
-import { prepareVocabularyContentRevisionBump } from '@/src/lib/vocabulary-pools/content-revision.server';
-import { runVocabularyContentMutation } from '@/src/lib/vocabulary-pools/sync-lock.server';
 import { routeErrorResponse } from '@/src/lib/route-error-response';
-import { assertHeadwordAvailable, findWordsWithHeadword } from '@/src/lib/vocabulary/duplicate-words.server';
-
-const COUNTED_PARTS_OF_SPEECH = [
-  'noun',
-  'verb',
-  'adjective',
-  'adverb',
-  'preposition',
-  'pronoun',
-  'conjunction',
-  'interjection',
-] as const;
-
-const parseCsv = (value: string | null): string[] =>
-  value
-    ? value
-        .split(',')
-        .map(entry => entry.trim())
-        .filter(Boolean)
-    : [];
-
-const applyMultiValueFilter = (query: Query, field: string, paramValue: string | null): Query => {
-  const values = parseCsv(paramValue);
-  if (values.length === 0) return query;
-  return values.length === 1 ? query.where(field, '==', values[0]) : query.where(field, 'in', values);
-};
+import { verifyAdminAccess } from '@/src/lib/verifyAdminAccess';
+import { createVocabularyWord, searchVocabularyWords, updateVocabularyWord } from '@/src/lib/vocabulary/words.server';
+import { adminDb } from '@/src/services/firebase-admin';
+import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,67 +11,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     await verifyAdminAccess(request);
     const { searchParams } = new URL(request.url);
 
-    if (searchParams.get('countsOnly') === 'true') {
-      return NextResponse.json({ success: true, data: { wordTypeCounts: await getWordTypeCounts() } });
-    }
-
-    // The words a new headword would duplicate, matched without macrons or capitals.
-    const headword = searchParams.get('headword');
-    if (headword !== null) {
-      return NextResponse.json({ success: true, data: { words: await findWordsWithHeadword(adminDb, headword) } });
-    }
-
-    const wordType = searchParams.get('wordType');
-    const coreType = WordTypeSchema.safeParse(searchParams.get('coreType'));
-    const limit = parseInt(searchParams.get('limit') || '20');
-    const lastWordId = searchParams.get('lastWordId');
-    // A prefix match on "amo " would find nothing, and every caller means "amo".
-    const search = searchParams.get('search')?.trim() || null;
-    const selectValues = parseCsv(searchParams.get('select'));
-    const words = adminDb.collection(VOCABULARY_WORDS_COLLECTION);
-
-    let query: Query = selectValues.length > 0 ? words.select(...selectValues) : words;
-    query = query.orderBy('sort_key');
-    if (wordType) query = query.where('part_of_speech', '==', wordType);
-    if (coreType.success) query = query.where('type', '==', coreType.data);
-    if (search) {
-      const searchKey = stripMacrons(search);
-      query = query.where('sort_key', '>=', searchKey).where('sort_key', '<=', searchKey + '\uf8ff');
-    }
-    if (wordType === 'verb') {
-      query = applyMultiValueFilter(query, 'conjugation', searchParams.get('verbConjugation'));
-      const isDeponent = searchParams.get('isDeponent');
-      if (isDeponent === 'true' || isDeponent === 'false') {
-        query = query.where('is_deponent', '==', isDeponent === 'true');
-      }
-    } else if (wordType === 'noun') {
-      query = applyMultiValueFilter(query, 'declension', searchParams.get('nounDeclension'));
-    } else if (wordType === 'adjective') {
-      query = applyMultiValueFilter(query, 'declension', searchParams.get('adjectiveDeclension'));
-    } else if (wordType === 'pronoun') {
-      query = applyMultiValueFilter(query, 'pronoun_type', searchParams.get('pronounType'));
-      query = applyMultiValueFilter(query, 'person', searchParams.get('pronounPerson'));
-    }
-
-    if (lastWordId) {
-      const lastDocSnapshot = await words.doc(lastWordId).get();
-      if (lastDocSnapshot.exists) {
-        query = query.startAfter(lastDocSnapshot);
-      }
-    }
-
-    const { docs } = await query.limit(limit).get();
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        words: docs.map(doc => ({ id: doc.id, ...serializeVocabularyWord(doc.data()) })),
-        hasMore: docs.length === limit,
-        lastWordId: docs[docs.length - 1]?.id ?? null,
-        limit,
-        filters: { wordType, search },
-      },
-    });
+    return NextResponse.json({ success: true, data: await searchVocabularyWords(adminDb, searchParams) });
   } catch (error) {
     return routeErrorResponse(error, 'fetch words');
   }
@@ -113,7 +19,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
-    await verifyAdminAccess(request);
+    const actor = await verifyAdminAccess(request);
     const body = await request.json();
     if (!body || typeof body !== 'object') {
       return NextResponse.json(
@@ -128,49 +34,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Older clients still send the collection name; the server alone decides where words live.
     const { collection: _ignoredCollection, allowDuplicate, ...wordPayload } = body as Record<string, unknown>;
 
-    const now = new Date();
-    const validationResult = VocabularyWordSchema.safeParse({
-      ...wordPayload,
-      sort_key: stripMacrons(typeof wordPayload.word === 'string' ? wordPayload.word.trim() : ''),
-      random_index: Math.random(),
-      createdAt: now.toISOString(),
-      updatedAt: now.toISOString(),
-    });
-
-    if (!validationResult.success) {
-      const errorMessage = validationResult.error.issues
-        .map(issue => `${issue.path.join('.') || 'root'}: ${issue.message}`)
-        .join('; ');
-      return NextResponse.json(
-        {
-          success: false,
-          error: `Invalid word data: ${errorMessage}`,
-        },
-        { status: 400 }
-      );
-    }
-
-    const firestorePayload = {
-      ...validationResult.data,
-      [HEADWORD_KEY_FIELD]: canonicalHeadwordKey(validationResult.data.word),
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const docRef = adminDb.collection(VOCABULARY_WORDS_COLLECTION).doc();
-    await runVocabularyContentMutation(adminDb, async transaction => {
-      // The admin confirms a homograph by sending the word again with `allowDuplicate`.
-      if (allowDuplicate !== true) await assertHeadwordAvailable(adminDb, firestorePayload.word, transaction);
-      const applyContentRevision = await prepareVocabularyContentRevisionBump(transaction, adminDb);
-      applyContentRevision();
-      transaction.create(docRef, firestorePayload);
-    });
-    const createdSnapshot = await docRef.get();
-    const createdWord = {
-      id: createdSnapshot.id,
-      ...serializeVocabularyWord(createdSnapshot.data() as Record<string, unknown>),
-    };
-
+    const createdWord = await createVocabularyWord(adminDb, actor.uid, wordPayload, allowDuplicate === true);
     return NextResponse.json({
       success: true,
       data: {
@@ -184,7 +48,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
 export async function PUT(request: NextRequest): Promise<NextResponse> {
   try {
-    await verifyAdminAccess(request);
+    const actor = await verifyAdminAccess(request);
     const body = await request.json();
     const { wordId, updates } = body;
 
@@ -198,96 +62,13 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    const updatedAt = new Date();
-
-    const existingRef = adminDb.collection(VOCABULARY_WORDS_COLLECTION).doc(wordId);
-    const updateResult = await runVocabularyContentMutation(adminDb, async transaction => {
-      const existingSnapshot = await transaction.get(existingRef);
-      if (!existingSnapshot.exists) return { status: 'not-found' as const };
-      if (existingSnapshot.data()?._deletionPending) return { status: 'deleting' as const };
-
-      const existingSerialized = serializeVocabularyWord(existingSnapshot.data() as Record<string, unknown>);
-      const validationCandidate: Record<string, unknown> = {
-        ...existingSerialized,
-        ...updates,
-        sort_key: typeof updates.word === 'string' ? stripMacrons(updates.word.trim()) : existingSerialized.sort_key,
-        updatedAt: updatedAt.toISOString(),
-      };
-      const validationResult = VocabularyWordSchema.safeParse(validationCandidate);
-      if (!validationResult.success) {
-        return { status: 'invalid' as const, issues: validationResult.error.issues };
-      }
-
-      // Write only requested schema fields, using their parsed values. This keeps
-      // generation response envelopes out of words without removing legacy data.
-      const validatedData = validationResult.data as Record<string, unknown>;
-      const persistedUpdates = {
-        ...Object.fromEntries(
-          Object.keys(updates)
-            .filter(key => Object.hasOwn(validatedData, key) && validatedData[key] !== undefined)
-            .map(key => [key, validatedData[key]])
-        ),
-        sort_key: validationResult.data.sort_key,
-        [HEADWORD_KEY_FIELD]: canonicalHeadwordKey(validationResult.data.word),
-        updatedAt,
-      };
-      const applyContentRevision = await prepareVocabularyContentRevisionBump(transaction, adminDb);
-      transaction.update(existingRef, persistedUpdates as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
-      applyContentRevision();
-      return {
-        status: 'updated' as const,
-        data: {
-          id: existingSnapshot.id,
-          ...serializeVocabularyWord({ ...existingSnapshot.data(), ...persistedUpdates }),
-        },
-      };
-    });
-
-    if (updateResult.status === 'not-found') {
-      return NextResponse.json({ success: false, error: 'Word not found' }, { status: 404 });
-    }
-    if (updateResult.status === 'deleting') {
-      return NextResponse.json(
-        { success: false, error: 'Word deletion is already in progress', code: 'WORD_DELETE_IN_PROGRESS' },
-        { status: 409 }
-      );
-    }
-    if (updateResult.status === 'invalid') {
-      const errorMessage = updateResult.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ');
-      return NextResponse.json({ success: false, error: `Invalid word data: ${errorMessage}` }, { status: 400 });
-    }
-
+    const updatedWord = await updateVocabularyWord(adminDb, actor.uid, wordId, updates);
     return NextResponse.json({
       success: true,
       message: 'Word updated successfully',
-      updatedData: updateResult.data,
+      updatedData: updatedWord,
     });
   } catch (error) {
     return routeErrorResponse(error, 'update word');
   }
-}
-
-async function getWordTypeCounts() {
-  const counts: Record<string, number> = Object.fromEntries(
-    [...COUNTED_PARTS_OF_SPEECH, 'other'].map(partOfSpeech => [partOfSpeech, 0])
-  );
-
-  try {
-    const results = await Promise.all(
-      COUNTED_PARTS_OF_SPEECH.map(async partOfSpeech => {
-        const snapshot = await adminDb
-          .collection(VOCABULARY_WORDS_COLLECTION)
-          .where('part_of_speech', '==', partOfSpeech)
-          .count()
-          .get();
-        return [partOfSpeech, snapshot.data().count] as const;
-      })
-    );
-    for (const [partOfSpeech, count] of results) {
-      counts[partOfSpeech] = count;
-    }
-  } catch (error) {
-    console.error('Error getting word type counts:', error);
-  }
-  return counts;
 }

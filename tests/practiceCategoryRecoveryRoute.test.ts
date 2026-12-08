@@ -21,8 +21,8 @@ jest.mock('@/src/lib/verifyAdminAccess', () => ({
 
 jest.mock('@/src/lib/practice-categories/service', () => ({
   PracticeCategoryError: class PracticeCategoryError extends Error {},
-  practiceCategoryService: {
-    reconcileLessonCategoriesInTransaction: (...args: unknown[]) => mockReconcile(...args),
+  PracticeCategoryService: class {
+    reconcileLessonCategoriesInTransaction = (...args: unknown[]) => mockReconcile(...args);
   },
 }));
 

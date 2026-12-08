@@ -24,7 +24,7 @@ function CreateMockPage() {
         version: value.version,
       }).unwrap();
       toast.success('Standalone mock created as hidden');
-      router.push(`/admin/mock-tests/${result.mock.id}`);
+      return { afterSave: () => router.replace(`/admin/mock-tests/${result.mock.id}`) };
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Could not create mock test'));
       throw error;

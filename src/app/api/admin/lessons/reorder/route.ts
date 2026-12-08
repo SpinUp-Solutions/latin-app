@@ -1,12 +1,8 @@
+import { reorderLibraryLessons } from '@/src/lib/learning-units/lesson-reorder.server';
 import { NextRequest, NextResponse } from 'next/server';
-import { LEARNING_UNITS_COLLECTION } from '@/shared/constants/firestore';
 import { adminDb } from '@/src/services/firebase-admin';
+import { firestoreDocumentIdSchema } from '@/src/lib/learning-units/schemas';
 import { verifyAdminAccess } from '@/src/lib/verifyAdminAccess';
-import { isLessonDocumentData } from '@/src/lib/learning-units/domain';
-import { assertLegacyNormalPlacementAllowedInTransaction } from '@/src/lib/learning-units/learning-path-service';
-import { RequestError } from '@/src/lib/domain-error';
-import type { LessonUnitType } from '@/src/types/learning-unit';
-import { runVocabularyContentMutation } from '@/src/lib/vocabulary-pools/sync-lock.server';
 import { routeErrorResponse } from '@/src/lib/route-error-response';
 
 interface ReorderUpdate {
@@ -26,7 +22,8 @@ export async function POST(request: NextRequest) {
       updates.some(
         update =>
           !update ||
-          typeof update.lessonId !== 'string' ||
+          !firestoreDocumentIdSchema.safeParse(update.lessonId).success ||
+          update.lessonId !== update.lessonId.trim() ||
           !Number.isSafeInteger(update.liveOrder) ||
           update.liveOrder < 0
       ) ||
@@ -39,35 +36,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await runVocabularyContentMutation(adminDb, async transaction => {
-      const refs = updates.map(update => adminDb.collection(LEARNING_UNITS_COLLECTION).doc(update.lessonId));
-      const snapshots = await transaction.getAll(...refs);
-      const lessonTypes = new Set<LessonUnitType>();
-
-      snapshots.forEach((snapshot, index) => {
-        const data = snapshot.data();
-        if (!snapshot.exists || !isLessonDocumentData(data)) {
-          throw new RequestError(404, 'LESSON_NOT_FOUND', `Lesson ${updates[index].lessonId} not found`);
-        }
-        lessonTypes.add((data.type ?? 'normal') as LessonUnitType);
-      });
-      if (lessonTypes.size !== 1) {
-        throw new RequestError(409, 'LESSON_TYPE_MISMATCH', 'All reordered lessons must have the same lesson type');
-      }
-      if (lessonTypes.has('normal')) {
-        await assertLegacyNormalPlacementAllowedInTransaction(transaction, adminDb);
-      }
-
-      const updatedAt = new Date().toISOString();
-      updates.forEach((update, index) => {
-        transaction.update(refs[index], {
-          liveOrder: update.liveOrder,
-          updatedAt,
-          updatedBy: user.uid,
-        });
-      });
-    });
-
+    await reorderLibraryLessons(adminDb, updates, user.uid);
     return NextResponse.json({
       success: true,
       message: `Updated order for ${updates.length} lessons`,

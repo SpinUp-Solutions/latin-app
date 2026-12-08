@@ -38,12 +38,6 @@ jest.mock('@/src/lib/verifyAdminAccess', () => ({
   AdminAccessError: jest.requireActual('@/src/lib/verifyAdminAccess').AdminAccessError,
   verifyAdminAccess: (...args: unknown[]) => mockVerifyAdminAccess(...args),
 }));
-jest.mock('@/src/lib/vocabulary-pools/archive.server', () => ({
-  VOCABULARY_POOL_COLLECTION: 'vocabulary_pools',
-}));
-jest.mock('@/shared/constants/firestore', () => ({
-  VOCABULARY_WORDS_COLLECTION: 'vocabulary_words_v5',
-}));
 jest.mock('@/src/lib/vocabulary-pools/sync-lock.server', () => ({
   runVocabularyContentExclusiveMutation: async (_db: unknown, callback: (ownerId: string) => unknown) => {
     const ownerId = 'app-storage:lock-1';
