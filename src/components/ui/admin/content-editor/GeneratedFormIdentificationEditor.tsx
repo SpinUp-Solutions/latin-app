@@ -106,11 +106,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
               </Button>
             </div>
             <p className="text-xs text-gray-500">
-              {isSingleField
-                ? 'Students use dropdowns to complete each reading in any order.'
-                : 'Students use dropdowns to answer one grammatical question at a time.'}
-              {(isSingleField || editingContent.data.requireAllPrimaryAnswers) &&
-                ' The number of readings is hidden. If you select only some readings, explain the scope in the instructions.'}
+              {isSingleField ? 'Students answer all fields at once.' : 'Students answer one step at a time.'}
             </p>
           </div>
           {!isSingleField && (
@@ -126,13 +122,11 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                   }
                 />
                 <Label htmlFor="requireAllPrimaryAnswers" className="text-sm cursor-pointer">
-                  Require all selected readings
+                  Require all selected forms
                 </Label>
               </div>
               <p className="text-xs text-gray-500 ml-6">
-                {editingContent.data.requireAllPrimaryAnswers
-                  ? 'Students add an entry for each selected reading and keep the same order at every step. A value can repeat across readings.'
-                  : 'One valid reading is enough. Each answer must fit the previous answers for that word.'}
+                Students must enter every selected form in the same order across steps.
               </p>
             </div>
           )}
@@ -232,9 +226,9 @@ const GeneratedFormIdentificationEditorView: React.FC<{
       ) : editor.paradigmInfo.error ? (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Could not load the vocabulary pool’s paradigms</AlertTitle>
+          <AlertTitle>Could not load paradigms</AlertTitle>
           <AlertDescription>
-            {getApiErrorMessage(editor.paradigmInfo.error, 'Your selections haven’t changed.')}{' '}
+            {getApiErrorMessage(editor.paradigmInfo.error, 'Failed to load paradigms for this pool.')}{' '}
             <Button type="button" variant="link" className="h-auto p-0" onClick={editor.paradigmInfo.retry}>
               Try again
             </Button>
@@ -254,7 +248,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
             {editor.config.wordSource === 'pool' && !editor.config.poolId
               ? 'Select a vocabulary pool above to see available paradigms.'
               : editor.config.wordSource === 'pool'
-                ? 'No supported morphology paradigms were found in this pool. Try another pool.'
+                ? 'No supported paradigms in this pool.'
                 : 'No paradigms available for the current filter settings.'}
           </CardContent>
         </Card>

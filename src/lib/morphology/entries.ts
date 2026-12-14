@@ -50,7 +50,7 @@ const labels: Record<string, string> = {
   '1-2': 'First & second',
   '3io': 'Third (-io)',
   'm/f': 'Common (m/f)',
-  'indeclinable declension': 'Indecl. + form',
+  'indeclinable declension': 'Indeclinable (specify form)',
 };
 
 export const optionValue = (option: string) => (option === 'masculine-feminine' ? 'm/f' : option.replaceAll('_', ' '));

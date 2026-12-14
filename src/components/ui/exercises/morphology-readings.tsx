@@ -22,9 +22,9 @@ export function MorphologyReadings({
   const optional = item.optionalFormPaths.filter((_, index) => !result || result.optional.has(index));
   const anyReading = 'acceptedAnswers' in item;
   const label = (index: number) => {
-    if (result) return result.matched.has(index) ? 'Matched:' : 'Still needed:';
+    if (result) return result.matched.has(index) ? 'Matched:' : 'Missing:';
     if (anyReading && slots.length > 1) return `Option ${index + 1}:`;
-    return slots.length === 1 ? 'Answer:' : `Reading ${index + 1}:`;
+    return slots.length === 1 ? 'Answer:' : `Answer ${index + 1}:`;
   };
   return (
     <div className="space-y-1 text-sm">
@@ -34,19 +34,12 @@ export function MorphologyReadings({
         </div>
       ))}
       {result && result.matched.size === slots.length && result.score.earnedUnits < result.score.availableUnits && (
-        <p>All required readings matched, but extra incorrect entries lowered your score.</p>
+        <p>Remove extra incorrect entries.</p>
       )}
       {optional.length > 0 && (
         <div>
-          <strong>{anyReading ? 'Also accepted:' : 'Valid but not required:'}</strong>{' '}
+          <strong>{anyReading ? 'Also accepted:' : 'Also valid (not required):'}</strong>{' '}
           {optional.map(display).join('; ')}
-          {!anyReading && (
-            <p className="text-xs">
-              {example && !('step' in item)
-                ? 'These readings don’t replace required entries or count as extra guesses.'
-                : 'These readings don’t replace required answers.'}
-            </p>
-          )}
         </div>
       )}
     </div>

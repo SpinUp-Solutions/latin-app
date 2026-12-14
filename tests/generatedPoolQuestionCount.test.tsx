@@ -359,9 +359,9 @@ it('previews one required indeclinable reading and the optional case reading', (
   mockFormPreview = { words, items: createGeneratedFormIdentificationItems(mockEditingContent as unknown as GeneratedFormIdentificationExercise, words) };
   render(<GeneratedFormIdentificationEditor />);
   expect(screen.getByText('Answer:').parentElement).toHaveTextContent(
-    'Answer: Indeclinable, Neuter or Indecl. + form, Nominative, Singular, Neuter'
+    'Answer: Indeclinable, Neuter or Indeclinable (specify form), Nominative, Singular, Neuter'
   );
-  expect(screen.getByText('Valid but not required:').parentElement).toHaveTextContent(
-    'Indecl. + form, Accusative, Singular, Neuter'
+  expect(screen.getByText('Also valid (not required):').parentElement).toHaveTextContent(
+    'Indeclinable (specify form), Accusative, Singular, Neuter'
   );
 });

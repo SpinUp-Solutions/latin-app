@@ -27,24 +27,11 @@ export function MorphologyPreview({ items }: { items: ResolvedGeneratedItem[] })
             <div className="text-xs text-gray-500">Root: {first.dictionary_entry || first.root_word}</div>
           )}
           <div className="text-sm">{steps.map(formatLabel).join(' · ')}</div>
-          {first.entryPartOfSpeech && (
-            <p className="text-xs text-gray-500">
-              {anyReading
-                ? 'Students follow the same reading at every step.'
-                : 'step' in first
-                  ? 'Students keep each reading in the same position at every step.'
-                  : 'Students choose one entry per required reading, in any order.'}
-            </p>
-          )}
+          {!first.entryPartOfSpeech && <div className="text-xs text-gray-500">Text input</div>}
           <MorphologyReadings item={first} steps={steps} />
           {'step' in first && !first.entryPartOfSpeech && (
             <details className="text-sm">
-              <summary>{anyReading ? 'Accepted spellings by step' : 'Example answers by step'}</summary>
-              <p>
-                {anyReading
-                  ? 'Enter one spelling per step and follow the same reading.'
-                  : 'Enter each reading in the same position at every step. Separate answers with semicolons.'}
-              </p>
+              <summary>{anyReading ? 'Accepted spellings by step' : 'Answers by step'}</summary>
               {group.map(
                 item =>
                   'step' in item && (

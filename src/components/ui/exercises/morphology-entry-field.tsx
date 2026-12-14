@@ -36,16 +36,16 @@ const SELECT_CLASSNAME =
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 
-const instructions: Record<MorphologyResponseFormat, string> = {
-  'one-reading': 'Follow the same reading throughout this word.',
-  'all-readings': 'Add an entry for each reading. Keep the same order at every step, even when values repeat.',
-  'single-field': 'Identify all readings for this exercise. Use Add entry for each additional reading, in any order.',
+const instructions: Partial<Record<MorphologyResponseFormat, string>> = {
+  'all-readings': 'Add each answer in the same order across steps.',
+  'single-field': 'Add an entry for each answer.',
 };
 
 /** Rows, choices, and Check depend only on the prompt and the student's own selections. */
 export function MorphologyEntryField({ field, previous, onChange, onSubmit, practice = false, disabled }: Props) {
   const { entries, steps, partOfSpeech, format } = field;
   const allowMultiple = format !== 'one-reading';
+  const instruction = instructions[format];
   const { hasAnswer, partial, duplicate } = entryProgress(field);
   const canSubmit = hasAnswer && !(practice && partial);
   const options = steps.map(step => ({ step, choices: entryOptions(step, partOfSpeech, steps) }));
@@ -85,12 +85,14 @@ export function MorphologyEntryField({ field, previous, onChange, onSubmit, prac
       <fieldset
         ref={fieldRef}
         disabled={disabled}
-        aria-describedby={`${baseId}-description`}
+        aria-describedby={instruction ? `${baseId}-description` : undefined}
         className="min-w-0 space-y-3 disabled:opacity-70">
         <legend className="sr-only">Identify {steps.map(formatLabel).join(', ')}</legend>
-        <div id={`${baseId}-description`} className="!mt-0 text-sm leading-relaxed text-slate-600">
-          {instructions[format]}
-        </div>
+        {instruction && (
+          <p id={`${baseId}-description`} className="!mt-0 text-xs text-slate-500">
+            {instruction}
+          </p>
+        )}
         {entries.map((entry, index) => {
           const entryLabel = `Entry ${index + 1}`;
           const invariantLabel = entry.invariantStep ? formatLabel(entry.invariantStep) : '';
@@ -176,24 +178,13 @@ export function MorphologyEntryField({ field, previous, onChange, onSubmit, prac
                   </span>
                 </p>
               )}
-              {entry.values.declension === 'indeclinable declension' && !entry.invariantStep && (
-                <p className="mt-2 text-xs text-slate-600">
-                  You chose an indeclinable word with a specific form. Fill in the other fields manually.
-                </p>
-              )}
             </fieldset>
           );
         })}
       </fieldset>
-      <div aria-live="polite" className="text-sm text-slate-600 empty:hidden">
-        {duplicate && <p>Identical entries count only once.</p>}
-        {partial && (
-          <p>
-            {practice
-              ? 'Finish each entry or clear it before checking.'
-              : 'Incomplete entry. You can still submit for partial credit.'}
-          </p>
-        )}
+      <div aria-live="polite" className="text-xs text-slate-500 empty:hidden">
+        {duplicate && <p>Duplicate entries count once.</p>}
+        {practice && partial && <p>Complete all fields before checking.</p>}
       </div>
       {(allowMultiple || hasCheck) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -222,23 +213,6 @@ export function MorphologyEntryField({ field, previous, onChange, onSubmit, prac
             </Button>
           )}
         </div>
-      )}
-      {format === 'single-field' && (
-        <details className="text-xs leading-relaxed text-slate-600">
-          <summary className="w-fit cursor-pointer font-medium">How entries count</summary>
-          <p className="mt-1">
-            One entry describes one reading of the word. Include every reading selected for this exercise. You can add
-            other valid readings without penalty, but they don’t replace the required ones. Blank entries are ignored
-            and duplicates count once. Extra wrong guesses can lower your score.
-          </p>
-          {steps.includes('declension') &&
-            options.some(({ choices }) => choices.some(choice => choice.value === 'indeclinable declension')) && (
-              <p className="mt-1">
-                Choose <strong>Indeclinable</strong> to fill linked fields automatically, or{' '}
-                <strong>Indecl. + form</strong> to specify a particular grammatical form.
-              </p>
-            )}
-        </details>
       )}
     </>
   );

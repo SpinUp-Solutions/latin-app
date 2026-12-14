@@ -102,7 +102,7 @@ test('Require All carries the student’s own dropdown order into the next step 
   await expect(page.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
   await fields.first().selectOption('plural');
   await fields.nth(1).selectOption('plural');
-  await expect(page.getByText(/Identical entries/)).toHaveCount(0);
+  await expect(page.getByText(/Duplicate entries/)).toHaveCount(0);
   await check.click();
   await expect(page.getByRole('status')).toContainText('Answers saved.');
   await page.reload();
@@ -119,7 +119,7 @@ test('Require All carries the student’s own dropdown order into the next step 
 
 test('two readings survive test resume and can be edited in section review', async ({ page }, testInfo) => {
   await startRosae(page, 'single-field');
-  await expect(page.getByText(/Use Add entry for each additional reading/)).toBeVisible();
+  await expect(page.getByText('Add an entry for each answer.')).toBeVisible();
   await expect(page.getByText(/readings? required/)).toHaveCount(0);
   const fields = page.getByRole('combobox');
   await fields.nth(0).selectOption('genitive');
@@ -136,7 +136,7 @@ test('two readings survive test resume and can be edited in section review', asy
     .getByTestId('section-answer-review')
     .getByRole('group', { name: 'Identify Case, Number', exact: true });
   const restored = review.getByRole('combobox');
-  await expect(review).toHaveAccessibleDescription(/Use Add entry for each additional reading/);
+  await expect(review).toHaveAccessibleDescription('Add an entry for each answer.');
   await expect(restored.nth(0)).toHaveValue('genitive');
   await expect(restored.nth(2)).toHaveValue('nominative');
   await restored.nth(3).selectOption('plural');

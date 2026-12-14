@@ -205,8 +205,8 @@ test('switching pools distinguishes loading, a failed read and an empty result o
   } finally {
     pending.resolve();
   }
-  const empty = page.getByText(/No supported morphology paradigms/);
-  await expect(page.getByRole('alert').filter({ hasText: 'Could not load the vocabulary pool' })).toContainText(
+  const empty = page.getByText(/No supported paradigms in this pool/);
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not load paradigms' })).toContainText(
     'Pool temporarily unavailable'
   );
   await expect(empty).toBeHidden();

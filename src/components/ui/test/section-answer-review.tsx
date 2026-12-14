@@ -104,6 +104,7 @@ function MorphologyAnswerField({
   }
   if (!draft.field) {
     const fields = format === 'single-field' && item.steps ? item.steps : [item.step ?? ''];
+    const hint = typedAnswerHint(format);
     return (
       <>
         <AnswerField
@@ -114,7 +115,7 @@ function MorphologyAnswerField({
             onChange(answer);
           }}
         />
-        <p className="text-xs text-roman-stone">{typedAnswerHint(format)}</p>
+        {hint && <p className="text-xs text-roman-stone">{hint}</p>}
       </>
     );
   }

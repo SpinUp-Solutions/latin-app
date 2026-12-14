@@ -87,7 +87,7 @@ describe('single-field dropdown entries', () => {
       .map(option => option.getAttribute('value'));
     expect(options).toEqual(expect.arrayContaining(['', 'nominative', 'accusative', 'indeclinable']));
     expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
-      /Use Add entry for each additional reading/
+      'Add an entry for each answer.'
     );
     expect(screen.queryByText(/semicolons/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove entry/ })).not.toBeInTheDocument();
@@ -209,14 +209,14 @@ describe('single-field dropdown entries', () => {
     const submit = screen.getByRole('button', { name: 'Check' });
     choose(1, 'Case', 'nominative');
     expect(submit).toBeDisabled();
-    expect(screen.getByText(/Finish each entry/)).toBeVisible();
+    expect(screen.getByText(/Complete all fields/)).toBeVisible();
     choose(1, 'Number', 'plural');
     expect(submit).toBeEnabled();
     expect(screen.queryByText(/different entries filled|readings? required/i)).not.toBeInTheDocument();
     addEntry();
     choose(2, 'Case', 'nominative');
     choose(2, 'Number', 'plural');
-    expect(screen.getByText(/Identical entries count only once/)).toBeVisible();
+    expect(screen.getByText(/Duplicate entries count once/)).toBeVisible();
     expect(submit).toBeEnabled();
     addEntry(); // Blank extra rows do not prevent checking.
     expect(submit).toBeEnabled();
@@ -240,11 +240,11 @@ describe('single-field dropdown entries', () => {
     addEntry();
     choose(2, 'Case', 'genitive');
     choose(2, 'Number', 'singular');
-    expect(screen.queryByText('Still needed:')).not.toBeInTheDocument();
+    expect(screen.queryByText('Missing:')).not.toBeInTheDocument();
     check();
     expect(screen.getByText('Matched:').parentElement).toHaveTextContent('Genitive, Singular');
-    expect(screen.getByText('Still needed:').parentElement).toHaveTextContent('Nominative, Plural');
-    expect(screen.getByText('Valid but not required:').parentElement).toHaveTextContent('Dative, Singular');
+    expect(screen.getByText('Missing:').parentElement).toHaveTextContent('Nominative, Plural');
+    expect(screen.getByText('Also valid (not required):').parentElement).toHaveTextContent('Dative, Singular');
   });
 
   it('recognizes an exact reading even when two partial matches earn the same mark, then clears stale feedback', () => {
@@ -257,17 +257,17 @@ describe('single-field dropdown entries', () => {
     choose(2, 'Number', 'plural');
     check();
     expect(screen.getByText('Matched:').parentElement).toHaveTextContent('Nominative, Plural');
-    expect(screen.getByText('Still needed:').parentElement).toHaveTextContent('Accusative, Plural');
+    expect(screen.getByText('Missing:').parentElement).toHaveTextContent('Accusative, Plural');
 
     choose(1, 'Case', 'accusative');
-    expect(screen.queryByText('Still needed:')).not.toBeInTheDocument();
+    expect(screen.queryByText('Missing:')).not.toBeInTheDocument();
     choose(1, 'Number', 'plural');
     addEntry();
     choose(3, 'Case', 'genitive');
     choose(3, 'Number', 'singular');
     check();
     expect(screen.getAllByText('Matched:')).toHaveLength(2);
-    expect(screen.getByText(/extra incorrect entries lowered your score/i)).toBeVisible();
+    expect(screen.getByText(/Remove extra incorrect entries/i)).toBeVisible();
   });
 
   it('submits a meaningful incomplete answer in a test and persists only the committed string', () => {
@@ -282,7 +282,7 @@ describe('single-field dropdown entries', () => {
     );
     addEntry();
     choose(1, 'Case', 'nominative');
-    expect(screen.getByText(/still submit for partial credit/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled();
     expect(onAnswer).not.toHaveBeenCalled();
     check();
 
@@ -349,7 +349,7 @@ describe('single-field dropdown entries', () => {
     choose(2, 'Number', 'plural');
     check();
     expect(screen.getByText('Try again later')).toBeInTheDocument();
-    expect(screen.queryByText('Still needed:')).not.toBeInTheDocument();
+    expect(screen.queryByText('Missing:')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(entryGroups()).toHaveLength(1);
@@ -437,7 +437,7 @@ describe('step-by-step dropdowns', () => {
     expect(entry(2).getByText('Case: Nominative')).toBeVisible();
     choose(1, 'Number', 'plural');
     choose(2, 'Number', 'plural');
-    expect(screen.queryByText(/Identical entries/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Duplicate entries/)).not.toBeInTheDocument();
     check();
     expect(onCompletionAccepted).toHaveBeenCalledWith(100);
   });
@@ -514,17 +514,17 @@ describe('step-by-step dropdowns', () => {
       />
     );
     expect(screen.getByRole('textbox')).toHaveValue('pl;pl');
-    expect(screen.getByText(/Separate readings with semicolons/)).toBeVisible();
+    expect(screen.getByText(/Separate answers with semicolons/)).toBeVisible();
     expect(screen.queryByText(/Enter \d+ answers/)).not.toBeInTheDocument();
   });
 });
 
 describe('teacher preview', () => {
-  it('explains the dropdown entries only for items that use them', () => {
+  it('marks only fallback text items without repeating mode instructions on dropdown cards', () => {
     const { entryPartOfSpeech: _omitted, ...legacy } = nounItem('legacy', { wordId: 'legacy' });
     render(<>{MorphologyPreview({ items: [nounItem('a'), legacy] })}</>);
 
-    expect(screen.getAllByText(/one entry per required reading/)).toHaveLength(1);
+    expect(screen.getAllByText('Text input')).toHaveLength(1);
     expect(screen.queryByText(/not told/)).not.toBeInTheDocument();
   });
 });
@@ -601,7 +601,7 @@ describe('section review dropdown entries', () => {
 
     expect(screen.queryByRole('button', { name: 'Check' })).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
-      /Use Add entry for each additional reading/
+      'Add an entry for each answer.'
     );
     expect(screen.queryByText(/readings? required/)).not.toBeInTheDocument();
     expect(field.getByText('Entry 1')).toBeInTheDocument();

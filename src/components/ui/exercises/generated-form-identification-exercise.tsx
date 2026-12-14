@@ -129,7 +129,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       <ExerciseMessageCard
         tone="warning"
         title="No items found"
-        message="No usable word forms matched the selected filters and questions."
+        message="No matching word forms found."
       />
     );
   }
@@ -147,6 +147,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   const { answer: answerToSubmit, field } =
     draft ?? openMorphologyAnswer(currentItem, submittedAnswers[currentItem.id] ?? '', format, previous);
 
+  const typedHint = !field ? typedAnswerHint(format) : null;
   let feedbackAnswer: React.ReactNode = correctAnswer;
   if (!testAnswerMode && field && feedbackLevel?.showAnswer && isCorrect === false) {
     if ('stepIndex' in currentItem) feedbackAnswer = stepCorrection(currentItem, previousSlots);
@@ -322,7 +323,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
                     ? formatLabel(currentItem.step)
                     : currentItem.steps.map(formatLabel).join(', ')}
                 </strong>
-                <p>{typedAnswerHint(format)}</p>
+                {typedHint && <p>{typedHint}</p>}
                 {previous.map(({ step, values }) => (
                   <p key={step}>
                     {formatLabel(step)}: {values.join('; ')}

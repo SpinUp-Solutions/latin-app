@@ -10,13 +10,13 @@ export function morphologyResponseFormat(
 export type MorphologyResponseFormat = ReturnType<typeof morphologyResponseFormat>;
 
 /** Legacy prompts use the same instructions regardless of the word's answer key. */
-export function typedAnswerHint(format: MorphologyResponseFormat) {
+export function typedAnswerHint(format: MorphologyResponseFormat): string | null {
   switch (format) {
     case 'single-field':
-      return 'Separate fields with commas and readings with semicolons.';
+      return 'Separate fields with commas, multiple answers with semicolons.';
     case 'all-readings':
-      return 'Separate readings with semicolons. Keep the same order at every step, repeating values when needed.';
+      return 'Separate answers with semicolons in the same order across steps.';
     case 'one-reading':
-      return 'Follow the same reading throughout this word.';
+      return null;
   }
 }
