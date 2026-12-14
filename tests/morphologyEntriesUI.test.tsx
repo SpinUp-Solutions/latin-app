@@ -72,7 +72,7 @@ describe('single-field dropdown entries', () => {
 
     expect(screen.getByRole('textbox')).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.getByText(/values separated by commas/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter 2 readings. Separate fields with commas/)).toBeInTheDocument();
   });
 
   it('shows one labelled dropdown per configured step and says when a form has several readings', () => {
@@ -85,7 +85,9 @@ describe('single-field dropdown entries', () => {
       .getAllByRole('option')
       .map(option => option.getAttribute('value'));
     expect(options).toEqual(expect.arrayContaining(['', 'nominative', 'accusative', 'indeclinable']));
-    expect(screen.getByText(/more than one reading: use Add entry/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
+      /2 readings required. Use Add entry/
+    );
     expect(screen.queryByText(/semicolons/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove entry/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
@@ -98,8 +100,8 @@ describe('single-field dropdown entries', () => {
     });
     render(<Morphology exercise={exercise()} resolvedItems={[item]} />);
 
-    expect(screen.getByText('Choose a value for each field.')).toBeInTheDocument();
-    expect(screen.queryByText(/more than one reading/)).not.toBeInTheDocument();
+    expect(screen.getByText('1 reading required.')).toBeInTheDocument();
+    expect(screen.queryByText(/Use Add entry/)).not.toBeInTheDocument();
     addEntry();
     expect(entryGroups()).toHaveLength(2);
   });
@@ -187,10 +189,74 @@ describe('single-field dropdown entries', () => {
     choose(2, 'Number', 'plural');
     check();
 
-    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+    expect(screen.getByText(/^correct/i)).toBeInTheDocument();
     expect(onCompletionAccepted).toHaveBeenCalledWith(100);
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onComplete).toHaveBeenCalledWith(100);
+  });
+
+  it('guides practice to distinct complete entries without spending attempts on unfinished answers', () => {
+    render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
+    const submit = screen.getByRole('button', { name: 'Check' });
+    choose(1, 'Case', 'nominative');
+    expect(submit).toBeDisabled();
+    expect(screen.getByText(/Finish each entry/)).toBeVisible();
+    choose(1, 'Number', 'plural');
+    expect(screen.getByText(/1 of 2 different entries filled/)).toBeVisible();
+    addEntry();
+    choose(2, 'Case', 'nominative');
+    choose(2, 'Number', 'plural');
+    expect(screen.getByText(/Identical entries count only once/)).toBeVisible();
+    expect(submit).toBeDisabled();
+    choose(2, 'Case', 'accusative');
+    addEntry(); // Blank extra rows do not prevent checking.
+    expect(submit).toBeEnabled();
+    expect(screen.queryByText('Try again later')).not.toBeInTheDocument();
+  });
+
+  it('distinguishes a valid unselected reading from the missing required reading on reveal', () => {
+    const feedback = { ...continueFeedback, escalationLevels: [{ message: 'Try again', showAnswer: true }] };
+    const rosae = nounItem('rosae', {
+      primaryFormPaths: [
+        { case: 'genitive', number: 'singular' },
+        { case: 'nominative', number: 'plural' },
+      ],
+      optionalFormPaths: [{ case: 'dative', number: 'singular' }],
+    });
+    render(<Morphology exercise={exercise(feedback)} resolvedItems={[rosae]} />);
+    choose(1, 'Case', 'dative');
+    choose(1, 'Number', 'singular');
+    addEntry();
+    choose(2, 'Case', 'genitive');
+    choose(2, 'Number', 'singular');
+    expect(screen.queryByText('Still needed:')).not.toBeInTheDocument();
+    check();
+    expect(screen.getByText('Matched:').parentElement).toHaveTextContent('Genitive, Singular');
+    expect(screen.getByText('Still needed:').parentElement).toHaveTextContent('Nominative, Plural');
+    expect(screen.getByText('Valid but not required:').parentElement).toHaveTextContent('Dative, Singular');
+  });
+
+  it('recognizes an exact reading even when two partial matches earn the same mark, then clears stale feedback', () => {
+    const feedback = { ...continueFeedback, escalationLevels: [{ message: 'Try again', showAnswer: true }] };
+    render(<Morphology exercise={exercise(feedback, false)} resolvedItems={[nounItem('a')]} />);
+    choose(1, 'Case', 'nominative');
+    choose(1, 'Number', 'singular');
+    addEntry();
+    choose(2, 'Case', 'nominative');
+    choose(2, 'Number', 'plural');
+    check();
+    expect(screen.getByText('Matched:').parentElement).toHaveTextContent('Nominative, Plural');
+    expect(screen.getByText('Still needed:').parentElement).toHaveTextContent('Accusative, Plural');
+
+    choose(1, 'Case', 'accusative');
+    expect(screen.queryByText('Still needed:')).not.toBeInTheDocument();
+    choose(1, 'Number', 'plural');
+    addEntry();
+    choose(3, 'Case', 'genitive');
+    choose(3, 'Number', 'singular');
+    check();
+    expect(screen.getAllByText('Matched:')).toHaveLength(2);
+    expect(screen.getByText(/extra incorrect entries lowered your score/i)).toBeVisible();
   });
 
   it('submits a meaningful incomplete answer in a test and persists only the committed string', () => {
@@ -205,6 +271,7 @@ describe('single-field dropdown entries', () => {
     );
     addEntry();
     choose(1, 'Case', 'nominative');
+    expect(screen.getByText(/still submit for partial credit/)).toBeVisible();
     expect(onAnswer).not.toHaveBeenCalled();
     check();
 
@@ -266,8 +333,12 @@ describe('single-field dropdown entries', () => {
     render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
     addEntry();
     choose(1, 'Case', 'genitive');
+    choose(1, 'Number', 'singular');
+    choose(2, 'Case', 'nominative');
+    choose(2, 'Number', 'plural');
     check();
     expect(screen.getByText('Try again later')).toBeInTheDocument();
+    expect(screen.queryByText('Still needed:')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(entryGroups()).toHaveLength(1);
@@ -291,6 +362,9 @@ describe('single-field dropdown entries', () => {
 
     addEntry();
     choose(1, 'Case', 'genitive');
+    choose(1, 'Number', 'singular');
+    choose(2, 'Case', 'nominative');
+    choose(2, 'Number', 'plural');
     check();
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     expect(entryGroups()).toHaveLength(1);
@@ -303,7 +377,7 @@ describe('teacher preview', () => {
     const { entryPartOfSpeech: _omitted, ...legacy } = nounItem('legacy', { wordId: 'legacy' });
     render(<>{MorphologyPreview({ items: [nounItem('a'), legacy] })}</>);
 
-    expect(screen.getAllByText(/Students start with Entry 1 and use Add entry/)).toHaveLength(1);
+    expect(screen.getAllByText(/one entry per required reading/)).toHaveLength(1);
     expect(screen.queryByText(/not told/)).not.toBeInTheDocument();
   });
 });
@@ -380,7 +454,7 @@ describe('section review dropdown entries', () => {
 
     expect(screen.queryByRole('button', { name: 'Check' })).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
-      /This form has 2 readings: use Add entry/
+      /2 readings required. Use Add entry/
     );
     expect(field.getByText('Entry 1')).toBeInTheDocument();
     expect(screen.getByText('Unanswered')).toBeInTheDocument();
@@ -438,7 +512,7 @@ describe('section review dropdown entries', () => {
     const input = screen.getByLabelText('Identify Case, Number');
 
     expect(input).toHaveValue('nom, pl, extra');
-    expect(screen.getByText(/Enter 2 answers separated by semicolons/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter 2 readings. Separate fields with commas/)).toBeInTheDocument();
     fireEvent.change(input, { target: { value: 'nominative, plural' } });
     expect(screen.getByLabelText('Identify Case, Number')).toHaveValue('nominative, plural');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();

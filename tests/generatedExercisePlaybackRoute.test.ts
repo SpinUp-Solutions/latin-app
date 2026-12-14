@@ -124,4 +124,27 @@ describe('student generated exercise playback route', () => {
     expect(response.status).toBe(409);
     expect((response as unknown as { body: { code?: string } }).body.code).toBe('INVALID_GENERATED_EXERCISE');
   });
+
+  it('distinguishes no eligible morphology forms from a failed database read', async () => {
+    const { words, pool, exercise } = generatedPoolFixture(0, 3);
+    mockGetAuthorizedLesson.mockResolvedValue({ id: 'lesson-1', pages: [{ id: 'page-1', items: [exercise] }] });
+    dbState.collection = createFakeGeneratedWordDb({ words, pools: [pool] }).collection;
+    const empty = await POST({ json: async () => playbackBody } as never);
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual({ items: [] });
+
+    const error = new Error('Firestore unavailable');
+    dbState.collection = () => {
+      throw error;
+    };
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failed = await POST({ json: async () => playbackBody } as never);
+      expect(failed.status).toBe(500);
+      expect(failed.body).toEqual({ error: 'Failed to collect generated exercise words' });
+      expect(log).toHaveBeenCalledWith(expect.any(String), error);
+    } finally {
+      log.mockRestore();
+    }
+  });
 });

@@ -1,5 +1,9 @@
-import { test, expect } from '@playwright/test';
-import { VOCABULARY_WORDS_COLLECTION, TEST_VERSIONS_COLLECTION } from '@/shared/constants/firestore';
+import { test, expect, type Page } from '@playwright/test';
+import {
+  VOCABULARY_POOL_COLLECTION,
+  VOCABULARY_WORDS_COLLECTION,
+  TEST_VERSIONS_COLLECTION,
+} from '@/shared/constants/firestore';
 import { getTestVersionSummaryFields } from '@/src/lib/tests/domain';
 import { buildIndeclinableNounTable } from '@/src/utils/vocabulary/indeclinableTablePresets';
 import { buildEmptyWord } from '@/src/utils/vocabulary-defaults';
@@ -114,9 +118,9 @@ test('submitted review credits an alternate noun reading and exports the result'
     const toggle = page.getByRole('button', { name });
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
     const region = page.getByRole('region', { name });
-    await expect(region).toContainText('accusative, singular');
-    await expect(region).toContainText('nominative, singular');
-    await expect(region).toContainText('indeclinable');
+    await expect(region).toContainText(/accusative, singular/i);
+    await expect(region).toContainText(/nominative, singular/i);
+    await expect(region).toContainText(/indeclinable/i);
   }
   for (const name of [/Exercise 4: Correct number/, /Exercise 5: Correct case/]) {
     const toggle = page.getByRole('button', { name });
@@ -130,14 +134,78 @@ test('submitted review credits an alternate noun reading and exports the result'
   await (await download).saveAs(testInfo.outputPath('review.pdf'));
 });
 
-test('teacher preview shows selected grammatical alternatives for one required reading', async ({ page }) => {
-  await seedMorphologyReviewTest();
+async function openMorphologyEditor(page: Page) {
   await signIn(page, E2E_USERS.admin, '/admin');
   await page.goto(`/admin/tests/edit/${E2E_IDS.scoreTest}/versions/${E2E_IDS.scoreVersion}/edit`);
   await page.getByRole('button', { name: 'Edit Single field', exact: true }).click();
-  await expect(page.getByText(/dropdown/i).first()).toBeVisible();
+}
+
+test('teacher preview shows selected grammatical alternatives for one required reading', async ({ page }) => {
+  await seedMorphologyReviewTest();
+  await openMorphologyEditor(page);
+  await expect(page.getByRole('button', { name: 'Dropdown entries', pressed: true })).toBeVisible();
   await page.getByRole('button', { name: /Preview Sample Items/ }).click();
-  await expect(page.getByText(/1 reading required/)).toBeVisible();
+  await expect(page.getByText('1 reading required · case, number', { exact: true })).toBeVisible();
   const answer = page.getByText('Answer:', { exact: true }).locator('..');
-  for (const reading of ['indeclinable', 'nom,s', 'acc,s']) await expect(answer).toContainText(reading);
+  for (const reading of ['Indeclinable', 'Nominative, Singular', 'Accusative, Singular']) {
+    await expect(answer).toContainText(reading);
+  }
+});
+
+test('switching pools distinguishes loading, a failed read and an empty result on retry', async ({ page }) => {
+  await seedMorphologyReviewTest();
+  const pools = getE2EAdmin().db.collection(VOCABULARY_POOL_COLLECTION);
+  for (const [name, wordDocIds] of [
+    ['Nouns', ['qainvarform']],
+    ['Empty', []],
+  ] as const) {
+    await pools.doc(name).set({
+      name,
+      wordDocIds,
+      metadata: {
+        wordCount: wordDocIds.length,
+        isActive: true,
+        tags: [],
+        difficulty: 'beginner',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        createdBy: E2E_USERS.admin.uid,
+      },
+    });
+  }
+  await openMorphologyEditor(page);
+  await page.getByRole('radio', { name: 'Vocabulary Pool' }).click();
+  // The version-wide picker comes before the exercise picker.
+  await page.getByRole('button', { name: 'Select Vocabulary Pool' }).last().click();
+  const picker = page.getByRole('dialog', { name: 'Select Vocabulary Pool' });
+  await picker.getByRole('heading', { name: 'Nouns', exact: true }).click();
+  const paradigms = page.getByRole('heading', { name: 'Configure Paradigms' });
+  await expect(paradigms).toBeVisible();
+
+  // Only the first read of the second pool fails. Retry goes through to Firestore.
+  const pending = Promise.withResolvers<void>();
+  await page.route(
+    '**/vocabulary-pools/Empty/paradigm-summary',
+    async route => {
+      await pending.promise;
+      await route.fulfill({ status: 500, json: { error: 'Pool temporarily unavailable' } });
+    },
+    { times: 1 }
+  );
+  await page.getByRole('button', { name: 'Change Pool' }).click();
+  await picker.getByRole('heading', { name: 'Empty', exact: true }).click();
+  try {
+    await expect(page.getByText('Loading paradigm information...')).toBeVisible();
+    await expect(paradigms).toBeHidden();
+  } finally {
+    pending.resolve();
+  }
+  const empty = page.getByText(/No supported morphology paradigms/);
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not load the vocabulary pool' })).toContainText(
+    'Pool temporarily unavailable'
+  );
+  await expect(empty).toBeHidden();
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(empty).toBeVisible();
+  await expect(page.getByText('Pool temporarily unavailable')).toBeHidden();
 });

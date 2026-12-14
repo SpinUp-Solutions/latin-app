@@ -4,22 +4,23 @@ import type {
 } from '@/src/types/exercises/schemas/form-identification';
 import { requiredReadings } from './answer-key';
 import { compactReadingSteps } from './readings';
+import { entryExamples } from './entry-eligibility';
 
 export function reviewAnswerDisplay(item: MultiAnswerFormIdentificationItem | SingleFieldFormIdentificationItem) {
-  if (!item.readingAlternatives) return item.correctAnswerDisplay;
+  const example =
+    'entryPartOfSpeech' in item && item.entryPartOfSpeech ? entryExamples(item.entryPartOfSpeech, item.steps) : null;
+  if (!example && !item.readingAlternatives) return item.correctAnswerDisplay;
   const readings = requiredReadings(item).map(slot => {
-    const options = slot.map(path =>
-      compactReadingSteps(item.steps, path)
-        .map(step => path[step])
-        .join(', ')
+    const options = slot.map(
+      path =>
+        example?.(path) ??
+        compactReadingSteps(item.steps, path)
+          .map(step => path[step])
+          .join(', ')
     );
     return [...new Set(options)].join(' or ');
   });
   const display = readings.join('; ');
+  if (example && readings.length > 1) return `${readings.length} readings required: ${display}`;
   return 'step' in item ? `${item.steps.join(', ')}: ${display}` : display;
-}
-
-/** The persisted submitted-review contract carries display text only. Both review renderers use its original label. */
-export function showsReadingExamples(item: { correctAnswerDisplay: string }) {
-  return item.correctAnswerDisplay.includes('indeclinable');
 }

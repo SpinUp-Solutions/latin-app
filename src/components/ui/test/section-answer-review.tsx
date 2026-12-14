@@ -20,15 +20,9 @@ import { formatLabel } from '@/src/utils/label-formatter';
 import { ClipboardList } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { cn } from '@/src/lib/utils';
-import {
-  canRestoreEntries,
-  restoreEntries,
-  serializeEntries,
-  type EntryPartOfSpeech,
-  type MorphologyEntry,
-} from '@/src/lib/morphology/entries';
-import { entryFieldConfig, MorphologyEntryField } from '@/src/components/ui/exercises/morphology-entry-field';
-import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
+import { openMorphologyAnswer } from '@/src/lib/morphology/entries';
+import { readingCount, typedAnswerHint } from '@/src/lib/morphology/response-format';
+import { MorphologyEntryField } from '@/src/components/ui/exercises/morphology-entry-field';
 
 const generatedPromptSchema = z.object({
   id: z.string().optional(),
@@ -40,7 +34,7 @@ const generatedPromptSchema = z.object({
   hasSelectedForm: z.boolean().optional(),
   step: z.string().optional(),
   steps: z.array(z.string()).optional(),
-  // Validated by entryFieldConfig; older or unrecognised prompts keep the text field.
+  // Validated when opening the answer; older or unrecognised prompts keep the text field.
   entryPartOfSpeech: z.unknown().optional(),
   expectedAnswerCount: z.number().optional(),
 });
@@ -85,76 +79,48 @@ function AnswerField({
   );
 }
 
-/**
- * Dropdown entries for a new single-field prompt. Each selection is the answer; there is no Check.
- * Only an answer arriving from outside, such as a saved one, decides between dropdowns and text, so
- * mixed-version text is kept exactly and typing never switches the input.
- */
+/** Keep unsaved blank rows locally. Only an external change (e.g. resume) reopens the editor. */
 function MorphologyAnswerField({
-  label,
+  item,
   value,
-  steps,
-  partOfSpeech,
-  expectedAnswerCount,
+  singleField,
   onChange,
 }: {
-  label: string;
+  item: z.infer<typeof generatedPromptSchema>;
   value: string;
-  steps: FormIdentificationStep[];
-  partOfSpeech: EntryPartOfSpeech;
-  expectedAnswerCount: number;
+  singleField: boolean;
   onChange: (value: string) => void;
 }) {
-  const decide = (answer: string) => ({
-    answer,
-    entries: null as MorphologyEntry[] | null,
-    text: !canRestoreEntries(answer, steps, partOfSpeech),
-  });
-  const [local, setLocal] = React.useState(() => decide(value));
-  let current = local;
-  if (value !== local.answer) {
-    current = decide(value);
-    setLocal(current);
+  const [draft, setDraft] = React.useState(() => openMorphologyAnswer(item, value));
+  if (value !== draft.answer) {
+    setDraft(openMorphologyAnswer(item, value));
+    return null;
   }
-
-  if (current.text) {
+  const count = readingCount(item);
+  if (!draft.field) {
+    const fields = singleField && item.steps ? item.steps : [item.step ?? ''];
     return (
       <>
         <AnswerField
-          label={label}
+          label={`Identify ${fields.map(formatLabel).join(', ')}`}
           value={value}
           onChange={answer => {
-            setLocal({ ...current, answer });
+            setDraft({ answer });
             onChange(answer);
           }}
         />
-        <p className="text-xs text-roman-stone">
-          Separate fields with commas.{' '}
-          {expectedAnswerCount > 1 ? `Enter ${expectedAnswerCount} answers separated by semicolons.` : ''}
-        </p>
+        <p className="text-xs text-roman-stone">{typedAnswerHint(singleField, count)}</p>
       </>
     );
   }
   return (
     <div className="space-y-2.5">
       <MorphologyEntryField
-        legend={label}
-        showLegend
-        entries={current.entries ?? restoreEntries(value, steps, partOfSpeech)}
-        steps={steps}
-        partOfSpeech={partOfSpeech}
-        description={
-          <>
-            Choose a value for each field.
-            {expectedAnswerCount > 1 &&
-              ` This form has ${expectedAnswerCount} readings: use Add entry so each reading has its own entry.`}
-          </>
-        }
-        onChange={entries => {
-          const answer = serializeEntries(entries, steps, partOfSpeech);
-          setLocal({ answer, entries, text: false });
-          // A blank row changes nothing to save.
-          if (answer !== value) onChange(answer);
+        field={draft.field}
+        requiredCount={count}
+        onChange={next => {
+          setDraft(next);
+          if (next.answer !== value) onChange(next.answer);
         }}
       />
       {!value.trim() && <p className="text-xs text-amber-800">Unanswered</p>}
@@ -239,8 +205,6 @@ function ExerciseAnswers({
           {resolved.map(raw => {
             const item = generatedPromptSchema.parse(raw);
             const id = item.id!;
-            const label = `Identify ${item.steps && exercise.data.mode === 'single-field' ? item.steps.map(formatLabel).join(', ') : formatLabel(item.step ?? '')}`;
-            const entryField = exercise.data.mode === 'single-field' ? entryFieldConfig(item) : null;
             const change = (value: string) =>
               onChange({ type: 'generated-form-identification', answers: { ...values, [id]: value } });
             return (
@@ -249,26 +213,12 @@ function ExerciseAnswers({
                 {exercise.data.showDictionaryEntry && item.hasSelectedForm && (
                   <Rich text={item.dictionary_entry || item.root_word} />
                 )}
-                {entryField ? (
-                  <MorphologyAnswerField
-                    label={label}
-                    value={values[id] ?? ''}
-                    steps={entryField.steps}
-                    partOfSpeech={entryField.partOfSpeech}
-                    expectedAnswerCount={item.expectedAnswerCount ?? 1}
-                    onChange={change}
-                  />
-                ) : (
-                  <>
-                    <AnswerField label={label} value={values[id] ?? ''} onChange={change} />
-                    <p className="text-xs text-roman-stone">
-                      {exercise.data.mode === 'single-field' ? 'Separate fields with commas. ' : ''}
-                      {(item.expectedAnswerCount ?? 1) > 1
-                        ? `Enter ${item.expectedAnswerCount} answers separated by semicolons.`
-                        : ''}
-                    </p>
-                  </>
-                )}
+                <MorphologyAnswerField
+                  item={item}
+                  singleField={exercise.data.mode === 'single-field'}
+                  value={values[id] ?? ''}
+                  onChange={change}
+                />
               </div>
             );
           })}

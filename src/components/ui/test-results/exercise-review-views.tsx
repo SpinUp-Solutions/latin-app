@@ -1,6 +1,5 @@
 'use client';
 
-import { showsReadingExamples } from '@/src/lib/morphology/review-display';
 import React from 'react';
 import { Check, X } from 'lucide-react';
 import { Badge } from '@/src/components/ui/badge';
@@ -592,7 +591,6 @@ const GeneratedFormIdentificationExerciseReview = ({
         const value = result?.value ?? submitted ?? '';
         const stepLabel = 'step' in keyItem ? keyItem.step : keyItem.steps.join(' · ');
         const accepted = 'acceptedAnswers' in keyItem ? keyItem.acceptedAnswers : null;
-        const invariantKey = 'correctAnswerDisplay' in keyItem && showsReadingExamples(keyItem);
         return (
           <ReviewBlock key={keyItem.id} label={`${keyItem.word} — ${stepLabel}`}>
             <div className="space-y-2">
@@ -612,9 +610,7 @@ const GeneratedFormIdentificationExerciseReview = ({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                <span className="text-slate-500">
-                  {accepted ? 'Accepted answers:' : invariantKey ? 'Accepted examples:' : 'Correct answer:'}
-                </span>
+                <span className="text-slate-500">{accepted ? 'Accepted answers:' : 'Accepted examples:'}</span>
                 <span className="font-semibold text-emerald-800">
                   {accepted
                     ? accepted.join(' or ')

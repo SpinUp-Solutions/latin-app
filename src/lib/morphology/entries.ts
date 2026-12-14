@@ -13,9 +13,11 @@ import {
   VerbConjugationSchema,
   VoiceSchema,
 } from '@/shared/types/vocabulary/schemas/enums';
-import type {
-  FormIdentificationStep as Step,
-  SingleFieldFormIdentificationItem,
+import {
+  EntryPartOfSpeechSchema,
+  FormIdentificationStepSchema,
+  type FormIdentificationStep as Step,
+  type SingleFieldFormIdentificationItem,
 } from '@/src/types/exercises/schemas/form-identification';
 
 export type EntryPartOfSpeech = NonNullable<SingleFieldFormIdentificationItem['entryPartOfSpeech']>;
@@ -45,11 +47,13 @@ const labels: Record<string, string> = {
   '4': 'Fourth',
   '5': 'Fifth',
   '3-istem': 'Third (i-stem)',
-  '1-2': 'First and second',
+  '1-2': 'First & second',
   '3io': 'Third (-io)',
-  'm/f': 'Common (masculine/feminine)',
-  'indeclinable declension': 'Indeclinable declension (specify form)',
+  'm/f': 'Common (m/f)',
+  'indeclinable declension': 'Indecl. + form',
 };
+
+export const optionValue = (option: string) => (option === 'masculine-feminine' ? 'm/f' : option.replaceAll('_', ' '));
 
 /** Choices depend on the prompt, never on a correct reading or a previous correct answer. */
 export function entryOptions(step: Step, pos: EntryPartOfSpeech, steps: readonly Step[]) {
@@ -63,7 +67,7 @@ export function entryOptions(step: Step, pos: EntryPartOfSpeech, steps: readonly
     options.push('indeclinable declension');
   }
   return options.map(option => {
-    const value = option === 'masculine-feminine' ? 'm/f' : option.replaceAll('_', ' ');
+    const value = optionValue(option);
     return { value, label: labels[value] ?? value[0].toUpperCase() + value.slice(1) };
   });
 }
@@ -102,14 +106,20 @@ export function serializeEntries(entries: MorphologyEntry[], steps: readonly Ste
     .join('; ');
 }
 
-export function restoreEntries(answer: string, steps: readonly Step[], pos: EntryPartOfSpeech): MorphologyEntry[] {
+/** Only open dropdowns if they can represent the entire saved response without changing it. */
+export function restoreEntries(
+  answer: string,
+  steps: readonly Step[],
+  pos: EntryPartOfSpeech
+): MorphologyEntry[] | null {
+  if (!answer.trim()) return [{ values: {} }];
+  const invariantSteps = steps.filter(step => invariantFields(pos).includes(step));
   const entries = answer
     .split(';')
     .filter(part => part.trim())
     .map(part => {
       const cells = part.split(',').map(cell => cell.trim());
       const row = Object.fromEntries(steps.map((step, index) => [step, cells[index] ?? '']));
-      const invariantSteps = steps.filter(step => invariantFields(pos).includes(step));
       const invariantStep =
         invariantSteps.length && invariantSteps.every(step => row[step] === 'indeclinable')
           ? invariantSteps[0]
@@ -118,21 +128,57 @@ export function restoreEntries(answer: string, steps: readonly Step[], pos: Entr
       if (invariantStep) for (const step of invariantSteps) if (step !== invariantStep) delete row[step];
       return { values: row, invariantStep };
     });
-  return entries.length ? entries : [{ values: {} }];
-}
-
-/** Mixed-version clients can save arbitrary text on a new prompt. Never discard such a response on resume. */
-export function canRestoreEntries(answer: string, steps: readonly Step[], pos: EntryPartOfSpeech): boolean {
-  if (!answer.trim()) return true;
-  const entries = restoreEntries(answer, steps, pos);
-  if (serializeEntries(entries, steps, pos) !== answer) return false;
-  return steps.every(step => {
+  if (serializeEntries(entries, steps, pos) !== answer) return null;
+  for (const step of steps) {
     const choices = new Set(entryOptions(step, pos, steps).map(option => option.value));
-    return entries.every(entry => {
+    for (const entry of entries) {
       const value = entryValue(entry, step, pos);
       // Selecting indeclinable in the editor would lock every other requested linked field.
-      if (value === 'indeclinable' && invariantFields(pos).includes(step) && !entry.invariantStep) return false;
-      return !value || choices.has(value);
-    });
-  });
+      if (value === 'indeclinable' && invariantSteps.includes(step) && !entry.invariantStep) return null;
+      if (value && !choices.has(value)) return null;
+    }
+  }
+  return entries;
+}
+
+export interface EntryDraft {
+  steps: Step[];
+  partOfSpeech: EntryPartOfSpeech;
+  entries: MorphologyEntry[];
+}
+
+export interface MorphologyDraft {
+  answer: string;
+  field?: EntryDraft;
+}
+
+const entryStepsSchema = FormIdentificationStepSchema.array().min(1);
+
+/** Decide once, on open. Editing a legacy text response must never switch controls mid-keystroke. */
+export function openMorphologyAnswer(prompt: object, answer: string): MorphologyDraft {
+  if (!('entryPartOfSpeech' in prompt) || !('steps' in prompt) || 'step' in prompt) return { answer };
+  const pos = EntryPartOfSpeechSchema.safeParse(prompt.entryPartOfSpeech);
+  const steps = entryStepsSchema.safeParse(prompt.steps);
+  if (!pos.success || !steps.success) return { answer };
+  const entries = restoreEntries(answer, steps.data, pos.data);
+  return entries ? { answer, field: { entries, steps: steps.data, partOfSpeech: pos.data } } : { answer };
+}
+
+/** This is a completeness check, not a second grader. It only uses what the student can see. */
+export function entryProgress({ entries, steps, partOfSpeech }: EntryDraft) {
+  const filled = new Set<string>();
+  let partial = false;
+  let duplicate = false;
+  for (const entry of entries) {
+    const row = steps.map(step => entryValue(entry, step, partOfSpeech));
+    if (!row.some(Boolean)) continue;
+    if (!row.every(Boolean)) {
+      partial = true;
+      continue;
+    }
+    const key = row.join(',');
+    if (filled.has(key)) duplicate = true;
+    filled.add(key);
+  }
+  return { filled: filled.size, partial, duplicate };
 }

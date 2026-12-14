@@ -140,12 +140,18 @@ function prepareSingleFieldReading(
 export const scoreSingleFieldFormIdentificationAnswer = (
   userAnswer: string,
   currentItem: SingleFieldFormIdentificationItem
-): SingleFieldPartialCredit => {
+): SingleFieldPartialCredit => evaluateReadings(userAnswer, currentItem).score;
+
+/** Keep practice corrections and grading on the same accepted readings and spelling rules. */
+export function evaluateReadings(userAnswer: string, currentItem: SingleFieldFormIdentificationItem) {
   const validatedItem = SingleFieldFormIdentificationItemSchema.parse(currentItem);
   const expectedPaths = validatedItem.primaryFormPaths;
   const steps = validatedItem.steps;
   const availableUnits = expectedPaths.length * steps.length;
-  if (availableUnits === 0) return { earnedUnits: 0, availableUnits };
+  const matched = new Set<number>();
+  const optional = new Set<number>();
+  const score = { earnedUnits: 0, availableUnits };
+  if (availableUnits === 0) return { score, matched, optional };
 
   const acceptedPaths = requiredReadings(validatedItem).map(slot =>
     slot.map(reading => prepareSingleFieldReading(steps, reading))
@@ -183,21 +189,26 @@ export const scoreSingleFieldFormIdentificationAnswer = (
           ]);
     if (userPaths.has(key)) continue;
     userPaths.set(key, scores);
+    // Two partial matches can tie an exact one for points. Don't tell a student to repeat
+    // a reading they supplied. For ambiguous guesses, defer to the one-to-one pairing below.
+    if (fullSlots.length === 1) matched.add(fullSlots[0]);
     // A correct reading the exercise did not ask for is not a wrong guess.
-    const isUnaskedReading =
-      !scores.includes(steps.length) && unaskedPaths.some(match => match(userPath).score === steps.length);
-    if (!isUnaskedReading) guessCount += 1;
+    const unaskedIndex = fullSlots.length
+      ? -1
+      : unaskedPaths.findIndex(match => match(userPath).score === steps.length);
+    if (unaskedIndex >= 0) optional.add(unaskedIndex);
+    else guessCount += 1;
   }
-  if (userPaths.size === 0) return { earnedUnits: 0, availableUnits };
 
   const scores = [...userPaths.values()];
-  const matchedParts = bestPairing(scores).reduce((total, [row, column]) => total + scores[row][column], 0);
-
-  return {
-    earnedUnits: (matchedParts * expectedPaths.length) / Math.max(expectedPaths.length, guessCount),
-    availableUnits,
-  };
-};
+  let matchedParts = 0;
+  for (const [row, column] of bestPairing(scores)) {
+    matchedParts += scores[row][column];
+    if (scores[row][column] === steps.length) matched.add(column);
+  }
+  score.earnedUnits = (matchedParts * expectedPaths.length) / Math.max(expectedPaths.length, guessCount);
+  return { score, matched, optional };
+}
 
 /** Grade the columns of a Require All response against distinct required readings.
  * Each column uses one complete path, including when an alternative earns the most credit. */
