@@ -89,11 +89,11 @@ test('submitted review credits an alternate noun reading and exports the result'
   const response = await starting;
   expect(response.ok()).toBe(true);
   expect(await response.text()).not.toMatch(
-    /"(?:readingAlternatives|correctAnswerDisplay|acceptedAnswers|primaryFormPaths)"/
+    /"(?:readingAlternatives|correctAnswerDisplay|acceptedAnswers|primaryFormPaths|expectedAnswerCount)"/
   );
-  const inputs = page.getByRole('textbox');
+  const inputs = page.getByRole('combobox');
   const checks = page.getByRole('button', { name: 'Check', exact: true });
-  const firstEntry = page.getByRole('group', { name: 'Entry 1', exact: true });
+  const firstEntry = page.getByRole('group', { name: 'Entry 1', exact: true }).first();
   const caseField = firstEntry.getByRole('combobox', { name: 'Case' });
   const numberField = firstEntry.getByRole('combobox', { name: 'Number' });
   await caseField.selectOption('indeclinable');
@@ -104,9 +104,14 @@ test('submitted review credits an alternate noun reading and exports the result'
   await expect(numberField).toBeEnabled();
   await numberField.selectOption('singular');
   await checks.first().click();
-  for (const [index, values] of [['acc', 'sg'], ['1st decl.'], ['dative', 'sg'], ['acc', 'pl']].entries()) {
+  for (const [index, values] of [
+    ['accusative', 'singular'],
+    ['1'],
+    ['dative', 'singular'],
+    ['accusative', 'plural'],
+  ].entries()) {
     for (const value of values) {
-      await inputs.nth(index).fill(value);
+      await inputs.nth(index + 2).selectOption(value);
       await checks.nth(index + 1).click();
     }
   }
@@ -143,9 +148,9 @@ async function openMorphologyEditor(page: Page) {
 test('teacher preview shows selected grammatical alternatives for one required reading', async ({ page }) => {
   await seedMorphologyReviewTest();
   await openMorphologyEditor(page);
-  await expect(page.getByRole('button', { name: 'Dropdown entries', pressed: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'All fields together', pressed: true })).toBeVisible();
   await page.getByRole('button', { name: /Preview Sample Items/ }).click();
-  await expect(page.getByText('1 reading required · case, number', { exact: true })).toBeVisible();
+  await expect(page.getByText('Case · Number', { exact: true })).toBeVisible();
   const answer = page.getByText('Answer:', { exact: true }).locator('..');
   for (const reading of ['Indeclinable', 'Nominative, Singular', 'Accusative, Singular']) {
     await expect(answer).toContainText(reading);

@@ -11,16 +11,19 @@ import {
   entryProgress,
   entryValue,
   isEntryFieldLocked,
+  optionLabel,
   serializeEntries,
   type EntryDraft,
   type MorphologyDraft,
   type MorphologyEntry,
+  type PreviousStep,
 } from '@/src/lib/morphology/entries';
+import type { MorphologyResponseFormat } from '@/src/lib/morphology/response-format';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 
 interface Props {
   field: EntryDraft;
-  requiredCount: number;
+  previous: PreviousStep[];
   onChange: (draft: MorphologyDraft) => void;
   /** Adds a Check button. Without it, as in section review, each selection is the answer. */
   onSubmit?: () => void;
@@ -33,18 +36,21 @@ const SELECT_CLASSNAME =
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 
-/**
- * One row of dropdowns per entry, one dropdown per configured step. The options depend only on the
- * prompt, and students may add as many entries as they like, independently of the answer key.
- */
-export function MorphologyEntryField({ field, requiredCount, onChange, onSubmit, practice = false, disabled }: Props) {
-  const { entries, steps, partOfSpeech } = field;
-  const { filled, partial, duplicate } = entryProgress(field);
-  const incomplete = partial || filled < requiredCount;
-  const canSubmit = practice ? !incomplete : filled > 0 || partial;
+const instructions: Record<MorphologyResponseFormat, string> = {
+  'one-reading': 'Follow the same reading throughout this word.',
+  'all-readings': 'Add an entry for each reading. Keep the same order at every step, even when values repeat.',
+  'single-field': 'Identify all readings for this exercise. Use Add entry for each additional reading, in any order.',
+};
+
+/** Rows, choices, and Check depend only on the prompt and the student's own selections. */
+export function MorphologyEntryField({ field, previous, onChange, onSubmit, practice = false, disabled }: Props) {
+  const { entries, steps, partOfSpeech, format } = field;
+  const allowMultiple = format !== 'one-reading';
+  const { hasAnswer, partial, duplicate } = entryProgress(field);
+  const canSubmit = hasAnswer && !(practice && partial);
   const options = steps.map(step => ({ step, choices: entryOptions(step, partOfSpeech, steps) }));
   const changeRows = (rows: MorphologyEntry[]) =>
-    onChange({ field: { ...field, entries: rows }, answer: serializeEntries(rows, steps, partOfSpeech) });
+    onChange({ field: { ...field, entries: rows }, answer: serializeEntries(rows, steps, partOfSpeech, format) });
   const baseId = useId();
   const fieldRef = useRef<HTMLFieldSetElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -83,12 +89,7 @@ export function MorphologyEntryField({ field, requiredCount, onChange, onSubmit,
         className="min-w-0 space-y-3 disabled:opacity-70">
         <legend className="sr-only">Identify {steps.map(formatLabel).join(', ')}</legend>
         <div id={`${baseId}-description`} className="!mt-0 text-sm leading-relaxed text-slate-600">
-          <strong className="font-semibold text-slate-900">
-            {requiredCount} {requiredCount === 1 ? 'reading' : 'readings'} required.
-          </strong>{' '}
-          {requiredCount === 1
-            ? 'Choose a value for each field.'
-            : 'Use Add entry for each new reading. You can enter them in any order.'}
+          {instructions[format]}
         </div>
         {entries.map((entry, index) => {
           const entryLabel = `Entry ${index + 1}`;
@@ -97,9 +98,11 @@ export function MorphologyEntryField({ field, requiredCount, onChange, onSubmit,
           const noteId = `${baseId}-${index}-locked`;
           return (
             <fieldset key={index} className="relative min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-              <legend className="float-left mb-2 flex h-6 items-center text-xs font-semibold uppercase tracking-wide text-slate-600">
-                {entryLabel}
-              </legend>
+              {allowMultiple && (
+                <legend className="float-left mb-2 flex h-6 items-center text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  {entryLabel}
+                </legend>
+              )}
               {entries.length > 1 && (
                 <Button
                   type="button"
@@ -111,6 +114,15 @@ export function MorphologyEntryField({ field, requiredCount, onChange, onSubmit,
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                   Remove
                 </Button>
+              )}
+              {previous.length > 0 && (
+                <div className="clear-left mb-2 flex flex-wrap gap-x-3 text-sm text-slate-600">
+                  {previous.map(({ step, values }) => (
+                    <span key={step}>
+                      {formatLabel(step)}: {values[index] ? optionLabel(values[index]) : '—'}
+                    </span>
+                  ))}
+                </div>
               )}
               <div className="clear-left grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-x-3 gap-y-2">
                 {options.map(({ step, choices }) => {
@@ -175,60 +187,59 @@ export function MorphologyEntryField({ field, requiredCount, onChange, onSubmit,
       </fieldset>
       <div aria-live="polite" className="text-sm text-slate-600 empty:hidden">
         {duplicate && <p>Identical entries count only once.</p>}
-        {partial ? (
+        {partial && (
           <p>
             {practice
               ? 'Finish each entry or clear it before checking.'
               : 'Incomplete entry. You can still submit for partial credit.'}
           </p>
-        ) : filled > 0 && filled < requiredCount ? (
-          <p>
-            {filled} of {requiredCount} different entries filled.{' '}
-            {practice ? 'Add the rest before checking.' : 'You can still submit for partial credit.'}
-          </p>
-        ) : filled > requiredCount ? (
-          <p>Extra incorrect entries can lower your score.</p>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          ref={addButtonRef}
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5 border-slate-300 bg-white font-sans text-roman-red hover:bg-red-50"
-          disabled={disabled}
-          onClick={() => {
-            focusAddedEntry.current = true;
-            changeRows([...entries, { values: {} }]);
-          }}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add entry
-        </Button>
-        {hasCheck && (
-          <Button
-            type="submit"
-            disabled={disabled || !canSubmit}
-            className="min-w-24 bg-roman-red text-white hover:bg-red-700">
-            Check
-          </Button>
         )}
       </div>
-      <details className="text-xs leading-relaxed text-slate-600">
-        <summary className="w-fit cursor-pointer font-medium">How entries count</summary>
-        <p className="mt-1">
-          One entry describes one reading of the word. Include every reading selected for this exercise. You can add
-          other valid readings without penalty, but they don’t replace the required ones. Blank entries are ignored and
-          duplicates count once. Extra wrong guesses can lower your score.
-        </p>
-        {steps.includes('declension') &&
-          options.some(({ choices }) => choices.some(choice => choice.value === 'indeclinable declension')) && (
-            <p className="mt-1">
-              Choose <strong>Indeclinable</strong> to fill linked fields automatically, or{' '}
-              <strong>Indecl. + form</strong> to specify a particular grammatical form.
-            </p>
+      {(allowMultiple || hasCheck) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {allowMultiple && (
+            <Button
+              ref={addButtonRef}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5 border-slate-300 bg-white font-sans text-roman-red hover:bg-red-50"
+              disabled={disabled}
+              onClick={() => {
+                focusAddedEntry.current = true;
+                changeRows([...entries, { values: {} }]);
+              }}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add entry
+            </Button>
           )}
-      </details>
+          {hasCheck && (
+            <Button
+              type="submit"
+              disabled={disabled || !canSubmit}
+              className="ml-auto min-w-24 bg-roman-red text-white hover:bg-red-700">
+              Check
+            </Button>
+          )}
+        </div>
+      )}
+      {format === 'single-field' && (
+        <details className="text-xs leading-relaxed text-slate-600">
+          <summary className="w-fit cursor-pointer font-medium">How entries count</summary>
+          <p className="mt-1">
+            One entry describes one reading of the word. Include every reading selected for this exercise. You can add
+            other valid readings without penalty, but they don’t replace the required ones. Blank entries are ignored
+            and duplicates count once. Extra wrong guesses can lower your score.
+          </p>
+          {steps.includes('declension') &&
+            options.some(({ choices }) => choices.some(choice => choice.value === 'indeclinable declension')) && (
+              <p className="mt-1">
+                Choose <strong>Indeclinable</strong> to fill linked fields automatically, or{' '}
+                <strong>Indecl. + form</strong> to specify a particular grammatical form.
+              </p>
+            )}
+        </details>
+      )}
     </>
   );
 

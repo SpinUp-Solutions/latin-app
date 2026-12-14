@@ -16,8 +16,7 @@ export function MorphologyReadings({
   answer?: string;
 }) {
   const slots = requiredReadings(item);
-  const example =
-    'entryPartOfSpeech' in item && item.entryPartOfSpeech ? entryExamples(item.entryPartOfSpeech, steps) : undefined;
+  const example = item.entryPartOfSpeech ? entryExamples(item.entryPartOfSpeech, steps, 'step' in item) : undefined;
   const display = (path: Reading) => example?.(path) ?? formatSingleFieldReadings(steps, [path]);
   const result = answer !== undefined && !('step' in item) ? evaluateReadings(answer, item) : null;
   const optional = item.optionalFormPaths.filter((_, index) => !result || result.optional.has(index));
@@ -43,7 +42,7 @@ export function MorphologyReadings({
           {optional.map(display).join('; ')}
           {!anyReading && (
             <p className="text-xs">
-              {example
+              {example && !('step' in item)
                 ? 'These readings don’t replace required entries or count as extra guesses.'
                 : 'These readings don’t replace required answers.'}
             </p>

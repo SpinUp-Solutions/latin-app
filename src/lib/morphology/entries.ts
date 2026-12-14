@@ -1,5 +1,6 @@
 import { FINITE_MOODS, VERB_FORM_KINDS } from './verb-forms';
 import { invariantFields } from './invariant';
+import type { MorphologyResponseFormat } from './response-format';
 import {
   AdjectiveDeclensionSchema,
   CaseSchema,
@@ -17,10 +18,9 @@ import {
   EntryPartOfSpeechSchema,
   FormIdentificationStepSchema,
   type FormIdentificationStep as Step,
-  type SingleFieldFormIdentificationItem,
 } from '@/src/types/exercises/schemas/form-identification';
 
-export type EntryPartOfSpeech = NonNullable<SingleFieldFormIdentificationItem['entryPartOfSpeech']>;
+export type EntryPartOfSpeech = (typeof EntryPartOfSpeechSchema.options)[number];
 export interface MorphologyEntry {
   values: Partial<Record<Step, string>>;
   invariantStep?: Step;
@@ -54,6 +54,7 @@ const labels: Record<string, string> = {
 };
 
 export const optionValue = (option: string) => (option === 'masculine-feminine' ? 'm/f' : option.replaceAll('_', ' '));
+export const optionLabel = (value: string) => labels[value] ?? value.charAt(0).toUpperCase() + value.slice(1);
 
 /** Choices depend on the prompt, never on a correct reading or a previous correct answer. */
 export function entryOptions(step: Step, pos: EntryPartOfSpeech, steps: readonly Step[]) {
@@ -68,7 +69,7 @@ export function entryOptions(step: Step, pos: EntryPartOfSpeech, steps: readonly
   }
   return options.map(option => {
     const value = optionValue(option);
-    return { value, label: labels[value] ?? value[0].toUpperCase() + value.slice(1) };
+    return { value, label: optionLabel(value) };
   });
 }
 
@@ -98,25 +99,34 @@ export function entryValue(entry: MorphologyEntry, step: Step, pos: EntryPartOfS
 }
 
 /** Freeze the student's selections in the same field order and answer contract as existing attempts. */
-export function serializeEntries(entries: MorphologyEntry[], steps: readonly Step[], pos: EntryPartOfSpeech) {
-  return entries
-    .map(entry => steps.map(step => entryValue(entry, step, pos)))
-    .filter(row => row.some(Boolean))
-    .map(row => row.join(', '))
-    .join('; ');
+export function serializeEntries(
+  entries: MorphologyEntry[],
+  steps: readonly Step[],
+  pos: EntryPartOfSpeech,
+  format: MorphologyResponseFormat = 'single-field'
+) {
+  const rows = entries.map(entry => steps.map(step => entryValue(entry, step, pos)));
+  // Require All is positional: clearing the first value must not move the second to a different reading.
+  const guesses =
+    format === 'all-readings'
+      ? rows.slice(0, rows.findLastIndex(row => row.some(Boolean)) + 1)
+      : rows.filter(row => row.some(Boolean));
+  return guesses.map(row => row.join(', ')).join('; ');
 }
 
 /** Only open dropdowns if they can represent the entire saved response without changing it. */
 export function restoreEntries(
   answer: string,
   steps: readonly Step[],
-  pos: EntryPartOfSpeech
+  pos: EntryPartOfSpeech,
+  format: MorphologyResponseFormat = 'single-field'
 ): MorphologyEntry[] | null {
   if (!answer.trim()) return [{ values: {} }];
+  if (format === 'one-reading' && answer.includes(';')) return null;
   const invariantSteps = steps.filter(step => invariantFields(pos).includes(step));
   const entries = answer
     .split(';')
-    .filter(part => part.trim())
+    .filter(part => format === 'all-readings' || part.trim())
     .map(part => {
       const cells = part.split(',').map(cell => cell.trim());
       const row = Object.fromEntries(steps.map((step, index) => [step, cells[index] ?? '']));
@@ -128,7 +138,7 @@ export function restoreEntries(
       if (invariantStep) for (const step of invariantSteps) if (step !== invariantStep) delete row[step];
       return { values: row, invariantStep };
     });
-  if (serializeEntries(entries, steps, pos) !== answer) return null;
+  if (serializeEntries(entries, steps, pos, format) !== answer) return null;
   for (const step of steps) {
     const choices = new Set(entryOptions(step, pos, steps).map(option => option.value));
     for (const entry of entries) {
@@ -142,6 +152,7 @@ export function restoreEntries(
 }
 
 export interface EntryDraft {
+  format: MorphologyResponseFormat;
   steps: Step[];
   partOfSpeech: EntryPartOfSpeech;
   entries: MorphologyEntry[];
@@ -154,18 +165,50 @@ export interface MorphologyDraft {
 
 const entryStepsSchema = FormIdentificationStepSchema.array().min(1);
 
+export interface PreviousStep {
+  step: string;
+  values: string[];
+}
+
+/** Reconstruct context from the student's answers, never from paths or the expected count. */
+export function previousStepAnswers(
+  items: { id?: string; wordId?: string; step?: string }[],
+  index: number,
+  answers: Record<string, string>
+): PreviousStep[] {
+  const { wordId, step } = items[index];
+  if (!wordId || !step) return [];
+  const previous: PreviousStep[] = [];
+  for (let i = index - 1; i >= 0 && items[i].wordId === wordId; i--) {
+    const item = items[i];
+    if (item.step && item.id && answers[item.id]) {
+      previous.unshift({ step: item.step, values: answers[item.id].split(';').map(value => value.trim()) });
+    }
+  }
+  return previous;
+}
+
 /** Decide once, on open. Editing a legacy text response must never switch controls mid-keystroke. */
-export function openMorphologyAnswer(prompt: object, answer: string): MorphologyDraft {
-  if (!('entryPartOfSpeech' in prompt) || !('steps' in prompt) || 'step' in prompt) return { answer };
+export function openMorphologyAnswer(
+  prompt: { entryPartOfSpeech?: unknown; steps?: unknown; step?: unknown },
+  answer: string,
+  format: MorphologyResponseFormat,
+  previous: PreviousStep[]
+): MorphologyDraft {
   const pos = EntryPartOfSpeechSchema.safeParse(prompt.entryPartOfSpeech);
-  const steps = entryStepsSchema.safeParse(prompt.steps);
+  const steps = entryStepsSchema.safeParse(format === 'single-field' ? prompt.steps : [prompt.step]);
   if (!pos.success || !steps.success) return { answer };
-  const entries = restoreEntries(answer, steps.data, pos.data);
-  return entries ? { answer, field: { entries, steps: steps.data, partOfSpeech: pos.data } } : { answer };
+  const entries = restoreEntries(answer, steps.data, pos.data, format);
+  if (!entries) return { answer };
+  if (format === 'all-readings' && !answer && previous.length) {
+    // Carry the student's own row order forward, even if they submitted too many or too few.
+    while (entries.length < previous[0].values.length) entries.push({ values: {} });
+  }
+  return { answer, field: { format, entries, steps: steps.data, partOfSpeech: pos.data } };
 }
 
 /** This is a completeness check, not a second grader. It only uses what the student can see. */
-export function entryProgress({ entries, steps, partOfSpeech }: EntryDraft) {
+export function entryProgress({ entries, steps, partOfSpeech, format }: EntryDraft) {
   const filled = new Set<string>();
   let partial = false;
   let duplicate = false;
@@ -177,8 +220,8 @@ export function entryProgress({ entries, steps, partOfSpeech }: EntryDraft) {
       continue;
     }
     const key = row.join(',');
-    if (filled.has(key)) duplicate = true;
+    if (format === 'single-field' && filled.has(key)) duplicate = true;
     filled.add(key);
   }
-  return { filled: filled.size, partial, duplicate };
+  return { hasAnswer: filled.size > 0 || partial, partial, duplicate };
 }

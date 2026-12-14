@@ -418,7 +418,8 @@ describe('form identification grading for indeclinable nouns and adjectives', ()
           versionId: 'v1', pages: [], resolvedExercises: { [exercise.id]: { items } },
         });
         for (const prompt of delivery.resolvedExercises[exercise.id].items) {
-          expect(prompt).toMatchObject({ expectedAnswerCount: 1 });
+          expect(prompt).toMatchObject({ entryPartOfSpeech: 'noun' });
+          expect(prompt).not.toHaveProperty('expectedAnswerCount');
         }
         const answers = Object.fromEntries(
           items.map((item, index) => [item.id, mode === 'single-field' ? parts.join(', ') : parts[index]])

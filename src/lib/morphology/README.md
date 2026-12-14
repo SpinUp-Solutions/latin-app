@@ -17,14 +17,16 @@ For *rosae* with genitive singular and nominative plural selected, and dative si
 
 | Teacher setting | What the student does | Full credit |
 | --- | --- | --- |
-| Step-by-step (typed) | Type one answer at a time. | Follow one consistent reading, including an unselected one. Each correct step narrows the next. |
-| Step-by-step → Require all selected readings | Type `gen; nom`, then `sg; pl`. | Give exactly the required number at each step. Each position must follow a different required reading across steps. |
-| Dropdown entries (stored as `single-field`) | Choose Genitive + Singular in one entry and Nominative + Plural in another. | Cover every required reading in any order. An additional Dative + Singular is valid but does not replace either required entry. |
+| Step-by-step | Choose a value from a dropdown at each step. | Follow one consistent reading, including an unselected one. Each correct step narrows the next. |
+| Step-by-step → Require all selected readings | Choose Genitive, add an entry for Nominative, then choose Singular and Plural in the same order. | Each position must follow a different required reading. Repeat a value if readings share it. The exact number of entries matters at each step. |
+| All fields together (stored as `single-field`) | Choose Genitive + Singular in one entry and Nominative + Plural in another. | Cover every required reading in any order. An additional Dative + Singular is valid but does not replace either required entry. |
 
-Dropdown grading pairs whole guesses to slots for the best partial credit. An extra wrong guess lowers the mark; a complete optional guess avoids that penalty and can earn credit for overlapping fields. Practice asks students to finish the required number of distinct entries before checking. Tests still accept partial entries. `evaluateReadings` provides both the mark and the matches shown when practice is configured to reveal the answer. No answer key is needed to show the required count or check completeness.
+All modes use dropdowns by default. Never derive entry rows, instructions, or Check availability from the answer key. Live test prompts omit `expectedAnswerCount`; it stays on frozen Require All items for grading. Require All starts with a single entry and carries the student's own positions forward, even when their answer is wrong. Earlier steps are shown beside the corresponding dropdown.
+
+All fields together pairs whole guesses to slots for the best partial credit. An extra wrong guess lowers the mark; a complete optional guess avoids that penalty and can earn credit for overlapping fields. Practice blocks partially filled rows, not missing readings. Tests still accept partial entries. `evaluateReadings` provides both the mark and the matches shown when practice is configured to reveal the answer.
 
 `tests/morphologyDeliveryMatrix.test.ts` and `tests/e2e/morphology-formats.spec.ts` exercise all five paradigms and all five verb form kinds in each response format. `tests/indeclinableDeclension.test.ts` and `tests/generatedFormPartialCredit.test.ts` cover ambiguous readings and exact marks.
 
 `entries.ts` opens the same draft for the player and section review. Dropdown options depend on the field and the part of speech. An invariant choice fills case, number and declension together, plus gender for adjectives. Noun gender and adjective degree remain independent. Choosing “Indecl. + form” permits a concrete case and number when the word’s lexical declension is indeclinable.
 
-Each nonempty entry is saved in field order using the existing answer-string contract. A blank field retains its position. Adding an empty entry does not add a guess. Older frozen prompts and readings outside the dropdown vocabulary retain text entry so they can be answered and graded as originally delivered.
+Each nonempty entry is saved in field order using the existing answer-string contract. A blank field retains its position, as does a gap between Require All selections. Adding an empty entry does not add a guess. Older frozen prompts, readings outside the dropdown vocabulary, and saved answers that cannot be represented losslessly retain text entry.

@@ -44,7 +44,7 @@ const required = [
 const grade = (text: string, prompt = item) => scoreSingleFieldFormIdentificationAnswer(text, prompt).earnedUnits;
 
 it('uses the dropdown labels for newly submitted review and PDF keys without rewriting legacy displays', () => {
-  expect(reviewAnswerDisplay(item)).toBe('2 readings required: Nominative, Plural; Genitive, Singular');
+  expect(reviewAnswerDisplay(item)).toBe('Nominative, Plural; Genitive, Singular');
   expect(reviewAnswerDisplay({ ...item, entryPartOfSpeech: undefined })).toBe(item.correctAnswerDisplay);
 });
 

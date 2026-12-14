@@ -90,23 +90,27 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                 type="button"
                 aria-pressed={!isSingleField}
                 variant={!isSingleField ? 'default' : 'outline'}
+                className={isSingleField ? 'border-slate-300 text-slate-700 hover:bg-slate-50' : undefined}
                 size="sm"
                 onClick={() => setMode('step-by-step')}>
-                Step-by-step (typed)
+                Step-by-step
               </Button>
               <Button
                 type="button"
                 aria-pressed={isSingleField}
                 variant={isSingleField ? 'default' : 'outline'}
+                className={!isSingleField ? 'border-slate-300 text-slate-700 hover:bg-slate-50' : undefined}
                 size="sm"
                 onClick={() => setMode('single-field')}>
-                Dropdown entries
+                All fields together
               </Button>
             </div>
             <p className="text-xs text-gray-500">
               {isSingleField
-                ? 'Students see all fields together and add one entry per required reading, in any order. If you select only some readings of a word, explain the scope in the instructions.'
-                : 'Students type one field at a time.'}
+                ? 'Students use dropdowns to complete each reading in any order.'
+                : 'Students use dropdowns to answer one grammatical question at a time.'}
+              {(isSingleField || editingContent.data.requireAllPrimaryAnswers) &&
+                ' The number of readings is hidden. If you select only some readings, explain the scope in the instructions.'}
             </p>
           </div>
           {!isSingleField && (
@@ -127,7 +131,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
               </div>
               <p className="text-xs text-gray-500 ml-6">
                 {editingContent.data.requireAllPrimaryAnswers
-                  ? 'Separate answers with semicolons and keep the same order at each step. For example, type “genitive; nominative” for case, then “singular; plural” for number.'
+                  ? 'Students add an entry for each selected reading and keep the same order at every step. A value can repeat across readings.'
                   : 'One valid reading is enough. Each answer must fit the previous answers for that word.'}
               </p>
             </div>

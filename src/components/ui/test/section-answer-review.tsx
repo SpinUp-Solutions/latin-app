@@ -20,12 +20,17 @@ import { formatLabel } from '@/src/utils/label-formatter';
 import { ClipboardList } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { cn } from '@/src/lib/utils';
-import { openMorphologyAnswer } from '@/src/lib/morphology/entries';
-import { readingCount, typedAnswerHint } from '@/src/lib/morphology/response-format';
+import { openMorphologyAnswer, previousStepAnswers, type PreviousStep } from '@/src/lib/morphology/entries';
+import {
+  morphologyResponseFormat,
+  typedAnswerHint,
+  type MorphologyResponseFormat,
+} from '@/src/lib/morphology/response-format';
 import { MorphologyEntryField } from '@/src/components/ui/exercises/morphology-entry-field';
 
 const generatedPromptSchema = z.object({
   id: z.string().optional(),
+  wordId: z.string().optional(),
   text: z.string().optional(),
   selected_form: z.string().optional(),
   // Generated items store null when the vocabulary word has no dictionary entry.
@@ -36,7 +41,6 @@ const generatedPromptSchema = z.object({
   steps: z.array(z.string()).optional(),
   // Validated when opening the answer; older or unrecognised prompts keep the text field.
   entryPartOfSpeech: z.unknown().optional(),
-  expectedAnswerCount: z.number().optional(),
 });
 const Rich = ({ text }: { text?: string }) => (text ? <SimpleRichDisplay content={text} /> : null);
 const patchArray = <T,>(values: T[], index: number, value: T, empty: T): T[] =>
@@ -83,22 +87,23 @@ function AnswerField({
 function MorphologyAnswerField({
   item,
   value,
-  singleField,
+  format,
+  previous,
   onChange,
 }: {
   item: z.infer<typeof generatedPromptSchema>;
   value: string;
-  singleField: boolean;
+  format: MorphologyResponseFormat;
+  previous: PreviousStep[];
   onChange: (value: string) => void;
 }) {
-  const [draft, setDraft] = React.useState(() => openMorphologyAnswer(item, value));
+  const [draft, setDraft] = React.useState(() => openMorphologyAnswer(item, value, format, previous));
   if (value !== draft.answer) {
-    setDraft(openMorphologyAnswer(item, value));
+    setDraft(openMorphologyAnswer(item, value, format, previous));
     return null;
   }
-  const count = readingCount(item);
   if (!draft.field) {
-    const fields = singleField && item.steps ? item.steps : [item.step ?? ''];
+    const fields = format === 'single-field' && item.steps ? item.steps : [item.step ?? ''];
     return (
       <>
         <AnswerField
@@ -109,7 +114,7 @@ function MorphologyAnswerField({
             onChange(answer);
           }}
         />
-        <p className="text-xs text-roman-stone">{typedAnswerHint(singleField, count)}</p>
+        <p className="text-xs text-roman-stone">{typedAnswerHint(format)}</p>
       </>
     );
   }
@@ -117,7 +122,7 @@ function MorphologyAnswerField({
     <div className="space-y-2.5">
       <MorphologyEntryField
         field={draft.field}
-        requiredCount={count}
+        previous={previous}
         onChange={next => {
           setDraft(next);
           if (next.answer !== value) onChange(next.answer);
@@ -200,10 +205,11 @@ function ExerciseAnswers({
     }
     case 'generated-form-identification': {
       const values = answer?.type === 'generated-form-identification' ? answer.answers : {};
+      const prompts = resolved.map(raw => generatedPromptSchema.parse(raw));
+      const format = morphologyResponseFormat(exercise.data);
       return (
         <>
-          {resolved.map(raw => {
-            const item = generatedPromptSchema.parse(raw);
+          {prompts.map((item, index) => {
             const id = item.id!;
             const change = (value: string) =>
               onChange({ type: 'generated-form-identification', answers: { ...values, [id]: value } });
@@ -215,7 +221,8 @@ function ExerciseAnswers({
                 )}
                 <MorphologyAnswerField
                   item={item}
-                  singleField={exercise.data.mode === 'single-field'}
+                  format={format}
+                  previous={previousStepAnswers(prompts, index, values)}
                   value={values[id] ?? ''}
                   onChange={change}
                 />

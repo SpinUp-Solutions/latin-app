@@ -7,7 +7,7 @@ import {
   type ResolvedFormIdentificationItem,
 } from './items';
 import { morphologyResponseFormat } from './response-format';
-import { requiredReadings } from '@/src/lib/morphology/answer-key';
+import { requiredReadings, type Reading } from '@/src/lib/morphology/answer-key';
 import { normalizeAnswer } from '@/src/utils/exercises/helpers';
 import {
   FormIdentificationItemSchema,
@@ -282,7 +282,8 @@ export const validatePartialMultiAnswerPaths = (
   alternatives?: MultiAnswerFormIdentificationItem['readingAlternatives']
 ) => {
   const slotCount = answerSlotsSoFar[0]?.length ?? 0;
-  if (slotCount === 0) return { isCorrect: false, failedSlots: [] as number[] };
+  const orderedReadings: Reading[] = [];
+  if (slotCount === 0) return { isCorrect: false, failedSlots: [] as number[], orderedReadings };
 
   const slots = requiredReadings({ primaryFormPaths, readingAlternatives: alternatives });
   const rows = answerSlotsSoFar.map(row => row.map(normalizeAnswer));
@@ -292,10 +293,10 @@ export const validatePartialMultiAnswerPaths = (
     )
   );
   // A column must match one coherent reading of a distinct required slot.
+  const matchingReading = (column: number, slot: number) =>
+    spellings[slot].findIndex(reading => reading.every((aliases, row) => aliases.includes(rows[row]?.[column])));
   const possibleSlots = Array.from({ length: slotCount }, (_, column) =>
-    spellings.flatMap((slot, index) =>
-      slot.some(reading => reading.every((aliases, row) => aliases.includes(rows[row]?.[column]))) ? [index] : []
-    )
+    slots.flatMap((_, index) => (matchingReading(column, index) >= 0 ? [index] : []))
   );
   const pathAssignedToSlot = Array<number>(slots.length).fill(-1);
   const assignSlotToPath = (slotIndex: number, visitedPaths: Set<number>): boolean => {
@@ -316,7 +317,11 @@ export const validatePartialMultiAnswerPaths = (
     if (!assignSlotToPath(slotIndex, new Set())) failedSlots.push(slotIndex);
   }
 
-  return { isCorrect: failedSlots.length === 0, failedSlots };
+  // A later practice reveal must follow the student's order and any alternative they chose.
+  pathAssignedToSlot.forEach((column, slot) => {
+    if (column !== -1) orderedReadings[column] = slots[slot][matchingReading(column, slot)];
+  });
+  return { isCorrect: failedSlots.length === 0, failedSlots, orderedReadings };
 };
 
 type FormItemUnits = [itemId: string, units: { earnedUnits: number; availableUnits: number }];

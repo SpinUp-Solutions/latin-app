@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import Morphology from '@/src/components/ui/exercises/generated-form-identification-exercise';
 import { MorphologyPreview } from '@/src/components/ui/admin/content-editor/MorphologyPreview';
 import { SectionAnswerReview } from '@/src/components/ui/test/section-answer-review';
+import { createGeneratedFormIdentificationItems } from '@/src/lib/morphology/items';
 import type { GeneratedFormIdentificationExercise } from '@/src/types/exercises';
 import type { ExerciseAnswer } from '@/src/types/runtime-mode';
 import type { StudentTestDelivery } from '@/src/types/test';
@@ -72,10 +73,10 @@ describe('single-field dropdown entries', () => {
 
     expect(screen.getByRole('textbox')).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.getByText(/Enter 2 readings. Separate fields with commas/)).toBeInTheDocument();
+    expect(screen.getByText(/^Separate fields with commas/)).toBeInTheDocument();
   });
 
-  it('shows one labelled dropdown per configured step and says when a form has several readings', () => {
+  it('shows one labelled dropdown per configured step without giving away the number of readings', () => {
     render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
 
     expect(entryGroups()).toHaveLength(1);
@@ -86,24 +87,32 @@ describe('single-field dropdown entries', () => {
       .map(option => option.getAttribute('value'));
     expect(options).toEqual(expect.arrayContaining(['', 'nominative', 'accusative', 'indeclinable']));
     expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
-      /2 readings required. Use Add entry/
+      /Use Add entry for each additional reading/
     );
     expect(screen.queryByText(/semicolons/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove entry/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
   });
 
-  it('omits the several-readings hint for a single reading but still allows Add entry', () => {
+  it('renders identical controls, hints and Check state for different answer counts', () => {
     const item = nounItem('a', {
       primaryFormPaths: [{ case: 'genitive', number: 'singular' }],
       correctAnswerDisplay: 'genitive, singular',
     });
-    render(<Morphology exercise={exercise()} resolvedItems={[item]} />);
-
-    expect(screen.getByText('1 reading required.')).toBeInTheDocument();
-    expect(screen.queryByText(/Use Add entry/)).not.toBeInTheDocument();
-    addEntry();
-    expect(entryGroups()).toHaveLength(2);
+    const renderSequence = (prompt: SingleFieldFormIdentificationItem) => {
+      const { container, unmount } = render(<Morphology exercise={exercise()} resolvedItems={[prompt]} />);
+      const states = [container.textContent];
+      for (const value of ['genitive', 'nominative', 'dative']) {
+        if (states.length > 1) addEntry();
+        choose(states.length, 'Case', value);
+        choose(states.length, 'Number', 'singular');
+        expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled();
+        states.push(container.textContent);
+      }
+      unmount();
+      return states;
+    };
+    expect(renderSequence(item)).toEqual(renderSequence(nounItem('a')));
   });
 
   it('keeps the text input for an unrecognised part of speech or step', () => {
@@ -195,23 +204,25 @@ describe('single-field dropdown entries', () => {
     expect(onComplete).toHaveBeenCalledWith(100);
   });
 
-  it('guides practice to distinct complete entries without spending attempts on unfinished answers', () => {
+  it('blocks unfinished fields but lets the student decide how many readings to check', () => {
     render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
     const submit = screen.getByRole('button', { name: 'Check' });
     choose(1, 'Case', 'nominative');
     expect(submit).toBeDisabled();
     expect(screen.getByText(/Finish each entry/)).toBeVisible();
     choose(1, 'Number', 'plural');
-    expect(screen.getByText(/1 of 2 different entries filled/)).toBeVisible();
+    expect(submit).toBeEnabled();
+    expect(screen.queryByText(/different entries filled|readings? required/i)).not.toBeInTheDocument();
     addEntry();
     choose(2, 'Case', 'nominative');
     choose(2, 'Number', 'plural');
     expect(screen.getByText(/Identical entries count only once/)).toBeVisible();
-    expect(submit).toBeDisabled();
-    choose(2, 'Case', 'accusative');
+    expect(submit).toBeEnabled();
     addEntry(); // Blank extra rows do not prevent checking.
     expect(submit).toBeEnabled();
     expect(screen.queryByText('Try again later')).not.toBeInTheDocument();
+    check();
+    expect(screen.getByText('Try again later')).toBeVisible();
   });
 
   it('distinguishes a valid unselected reading from the missing required reading on reveal', () => {
@@ -287,7 +298,7 @@ describe('single-field dropdown entries', () => {
 
   it('works with a sanitized test prompt and restores saved entries on resume', () => {
     const { primaryFormPaths: _p, optionalFormPaths: _o, correctAnswerDisplay: _c, ...prompt } = nounItem('a');
-    const sanitized = { ...prompt, expectedAnswerCount: 2 } as unknown as SingleFieldFormIdentificationItem;
+    const sanitized = prompt as unknown as SingleFieldFormIdentificationItem;
     render(
       <Morphology
         exercise={exercise()}
@@ -372,6 +383,142 @@ describe('single-field dropdown entries', () => {
   });
 });
 
+describe('step-by-step dropdowns', () => {
+  function steps(requireAllPrimaryAnswers: boolean, firstNumber = 'plural') {
+    const config = exercise(continueFeedback, false);
+    config.data.mode = 'step-by-step';
+    config.data.requireAllPrimaryAnswers = requireAllPrimaryAnswers;
+    config.data.paradigmConfigs = {
+      'noun-declension': { enabled: true, steps: ['case', 'number'], filters: {} },
+    };
+    const items = createGeneratedFormIdentificationItems(config, [
+      {
+        id: 'res',
+        root_word: 'rēs',
+        dictionary_entry: null,
+        selected_form: 'rēs',
+        part_of_speech: 'noun',
+        form_path: null,
+        primary_form_paths: [
+          { case: 'nominative', number: firstNumber },
+          { case: 'accusative', number: 'plural' },
+        ],
+      },
+    ]);
+    return { exercise: config, resolvedItems: items };
+  }
+
+  it('offers just the current field in ordinary mode, with no row controls or hints about alternatives', () => {
+    const onCompletionAccepted = jest.fn();
+    render(<Morphology {...steps(false)} onCompletionAccepted={onCompletionAccepted} />);
+    expect(screen.queryByRole('button', { name: 'Add entry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Case' }), { target: { value: 'accusative' } });
+    check();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('Case: Accusative')).toBeVisible();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Number' }), { target: { value: 'plural' } });
+    check();
+    expect(onCompletionAccepted).toHaveBeenCalledWith(100);
+  });
+
+  it('accepts repeated values for distinct readings, not a single answer reused for both', () => {
+    const onCompletionAccepted = jest.fn();
+    render(<Morphology {...steps(true)} onCompletionAccepted={onCompletionAccepted} />);
+    expect(entryGroups()).toHaveLength(1);
+    choose(1, 'Case', 'accusative');
+    check();
+    expect(screen.getByText('Try again later')).toBeVisible();
+    addEntry();
+    choose(2, 'Case', 'nominative');
+    check();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(entry(1).getByText('Case: Accusative')).toBeVisible();
+    expect(entry(2).getByText('Case: Nominative')).toBeVisible();
+    choose(1, 'Number', 'plural');
+    choose(2, 'Number', 'plural');
+    expect(screen.queryByText(/Identical entries/)).not.toBeInTheDocument();
+    check();
+    expect(onCompletionAccepted).toHaveBeenCalledWith(100);
+  });
+
+  it('reveals a correction in the student’s chosen order, not the order of the key', () => {
+    const props = steps(true, 'singular');
+    props.exercise.feedbackConfig = { ...continueFeedback, escalationLevels: [{ showAnswer: true }] };
+    render(<Morphology {...props} />);
+    choose(1, 'Case', 'accusative');
+    addEntry();
+    choose(2, 'Case', 'nominative');
+    check();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    choose(1, 'Number', 'singular');
+    choose(2, 'Number', 'plural');
+    check();
+    expect(screen.getByText('Plural; Singular')).toBeVisible();
+  });
+
+  it.each(['nominative', 'nominative; accusative; vocative'])(
+    'restores only the student’s own positions after an incorrect first step: %s',
+    saved => {
+      render(
+        <Morphology
+          {...steps(true)}
+          runtimeMode="test"
+          initialAnswer={{ type: 'generated-form-identification', answers: { 'res-case': saved } }}
+        />
+      );
+      expect(entryGroups()).toHaveLength(saved.split(';').length);
+      expect(screen.queryByText(/readings? required|answers? required/)).not.toBeInTheDocument();
+    }
+  );
+
+  it('restores a gap without shifting a later selection to another reading', () => {
+    const onAnswer = jest.fn();
+    render(
+      <Morphology
+        {...steps(true)}
+        runtimeMode="test"
+        initialAnswer={{
+          type: 'generated-form-identification',
+          answers: {
+            'res-case': 'accusative; nominative',
+            'res-number': '; plural',
+          },
+        }}
+        onAnswer={onAnswer}
+      />
+    );
+    expect(entry(1).getByLabelText('Number')).toHaveValue('');
+    expect(entry(2).getByLabelText('Number')).toHaveValue('plural');
+    choose(1, 'Number', 'singular');
+    choose(1, 'Number', '');
+    check();
+    expect(onAnswer).toHaveBeenCalledWith({
+      type: 'generated-form-identification',
+      answers: { 'res-case': 'accusative; nominative', 'res-number': '; plural' },
+    });
+  });
+
+  it('preserves a non-dropdown Require All answer without disclosing the key length', () => {
+    render(
+      <Morphology
+        {...steps(true)}
+        runtimeMode="test"
+        initialAnswer={{
+          type: 'generated-form-identification',
+          answers: {
+            'res-case': 'acc;nom',
+            'res-number': 'pl;pl',
+          },
+        }}
+      />
+    );
+    expect(screen.getByRole('textbox')).toHaveValue('pl;pl');
+    expect(screen.getByText(/Separate readings with semicolons/)).toBeVisible();
+    expect(screen.queryByText(/Enter \d+ answers/)).not.toBeInTheDocument();
+  });
+});
+
 describe('teacher preview', () => {
   it('explains the dropdown entries only for items that use them', () => {
     const { entryPartOfSpeech: _omitted, ...legacy } = nounItem('legacy', { wordId: 'legacy' });
@@ -447,15 +594,16 @@ function Review({
 const reviewField = (label: string) => within(screen.getByRole('group', { name: label }));
 
 describe('section review dropdown entries', () => {
-  it('saves each selection without Check and keeps the count guidance', () => {
+  it('saves each selection without Check and ignores the count on old prompts', () => {
     const changed = jest.fn();
     render(<Review prompts={[reviewPrompt('a')]} changed={changed} />);
     const field = reviewField('Identify Case, Number');
 
     expect(screen.queryByRole('button', { name: 'Check' })).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
-      /2 readings required. Use Add entry/
+      /Use Add entry for each additional reading/
     );
+    expect(screen.queryByText(/readings? required/)).not.toBeInTheDocument();
     expect(field.getByText('Entry 1')).toBeInTheDocument();
     expect(screen.getByText('Unanswered')).toBeInTheDocument();
 
@@ -512,7 +660,7 @@ describe('section review dropdown entries', () => {
     const input = screen.getByLabelText('Identify Case, Number');
 
     expect(input).toHaveValue('nom, pl, extra');
-    expect(screen.getByText(/Enter 2 readings. Separate fields with commas/)).toBeInTheDocument();
+    expect(screen.getByText(/^Separate fields with commas/)).toBeInTheDocument();
     fireEvent.change(input, { target: { value: 'nominative, plural' } });
     expect(screen.getByLabelText('Identify Case, Number')).toHaveValue('nominative, plural');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();

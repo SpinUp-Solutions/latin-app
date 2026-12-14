@@ -7,18 +7,16 @@ export function morphologyResponseFormat(
   return data.requireAllPrimaryAnswers ? 'all-readings' : 'one-reading';
 }
 
-/** Practice has the key; test and review only have the projected count. */
-export function readingCount(item: { primaryFormPaths?: unknown[]; expectedAnswerCount?: number }) {
-  return item.expectedAnswerCount ?? item.primaryFormPaths?.length ?? 1;
-}
+export type MorphologyResponseFormat = ReturnType<typeof morphologyResponseFormat>;
 
-export function typedAnswerHint(singleField: boolean, count: number) {
-  if (singleField) {
-    return count > 1
-      ? `Enter ${count} readings. Separate fields with commas and readings with semicolons.`
-      : 'Separate fields with commas.';
+/** Legacy prompts use the same instructions regardless of the word's answer key. */
+export function typedAnswerHint(format: MorphologyResponseFormat) {
+  switch (format) {
+    case 'single-field':
+      return 'Separate fields with commas and readings with semicolons.';
+    case 'all-readings':
+      return 'Separate readings with semicolons. Keep the same order at every step, repeating values when needed.';
+    case 'one-reading':
+      return 'Follow the same reading throughout this word.';
   }
-  return count > 1
-    ? `Enter ${count} answers separated by semicolons. Keep the same order at every step.`
-    : 'Give one answer per step. Follow the same reading throughout this word.';
 }

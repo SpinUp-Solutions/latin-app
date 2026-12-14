@@ -72,6 +72,9 @@ const answer = (value: string | string[]) => {
   if (typeof value === 'string') {
     fireEvent.change(screen.getByRole('textbox'), { target: { value } });
   } else {
+    for (let i = screen.getAllByRole('combobox').length; i < value.length; i++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+    }
     const fields = screen.getAllByRole('combobox');
     value.forEach((selection, index) => fireEvent.change(fields[index], { target: { value: selection } }));
   }
@@ -155,26 +158,26 @@ it.each(['step', 'multi', 'single'])(
       />
     );
     if (variant !== 'single') {
-      answer('first');
+      answer(['first']);
       next();
     }
-    answer(variant === 'single' ? ['second', 'plural'] : 'wrong');
+    answer(variant === 'single' ? ['second', 'plural'] : ['plural']);
     next();
     expect(screen.getByText('amant')).toBeInTheDocument();
     if (variant !== 'single') {
-      answer('third');
+      answer(['third']);
       next();
     }
-    answer(variant === 'single' ? ['third', 'plural'] : 'plural');
+    answer(variant === 'single' ? ['third', 'plural'] : ['plural']);
     next();
     expect(screen.getByText('amo')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 complete (50%)')).toBeInTheDocument();
-    expect(variant === 'single' ? screen.getAllByRole('combobox')[0] : screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.getAllByRole('combobox')[0]).toHaveValue('');
     if (variant !== 'single') {
-      answer('first');
+      answer(['first']);
       next();
     }
-    answer(variant === 'single' ? ['first', 'singular'] : 'singular');
+    answer(variant === 'single' ? ['first', 'singular'] : ['singular']);
     expect(done.onCompletionAccepted).toHaveBeenCalledWith(100);
     next();
     expect(done.onComplete).toHaveBeenCalledTimes(1);
@@ -194,14 +197,14 @@ it('clears previous path constraints on a whole-word retry', () => {
       {...done}
     />
   );
-  answer('first');
+  answer(['first']);
   next();
-  answer('plural'); // Inconsistent with first; restart the entire word.
+  answer(['plural']); // Inconsistent with first; restart the entire word.
   expect(done.onCompletionAccepted).not.toHaveBeenCalled();
   next();
-  answer('third');
+  answer(['third']);
   next();
-  answer('plural');
+  answer(['plural']);
   expect(done.onCompletionAccepted).toHaveBeenCalledWith(100);
 });
 
@@ -332,14 +335,14 @@ it('clears multi-answer slots so a retry can use a different valid ordering', ()
       {...done}
     />
   );
-  answer('first;third');
+  answer(['first', 'third']);
   next();
-  answer('plural;singular'); // Both values exist, but they do not match the chosen paths.
+  answer(['plural', 'singular']); // Both values exist, but they do not match the chosen paths.
   expect(done.onCompletionAccepted).not.toHaveBeenCalled();
   next();
-  answer('third;first');
+  answer(['third', 'first']);
   next();
-  answer('plural;singular');
+  answer(['plural', 'singular']);
   expect(done.onCompletionAccepted).toHaveBeenCalledWith(100);
 });
 
@@ -350,10 +353,10 @@ it.each([true, false])('counts morphology practice progress by word, not step (r
   render(<Morphology exercise={exercise} resolvedItems={createGeneratedFormIdentificationItems(exercise, words)} />);
   // Two words of two steps each: the authored count is 2, not the 4 step items.
   expect(screen.getByText('Word 1 of 2')).toBeInTheDocument();
-  answer('first');
+  answer(['first']);
   next();
   expect(screen.getByText('Word 1 of 2')).toBeInTheDocument();
-  answer('singular');
+  answer(['singular']);
   expect(screen.getByText('1 of 2 complete (50%)')).toBeInTheDocument();
   next();
   expect(screen.getByText('Word 2 of 2')).toBeInTheDocument();
@@ -375,12 +378,12 @@ it.each([undefined, true, false])(
         onAnswer={onAnswer}
       />
     );
-    answer('wrong second answer');
+    answer(['plural']);
     expect(onAnswer).toHaveBeenCalledWith({
       type: 'generated-form-identification',
       answers: {
         [items[0].id]: 'wrong first answer',
-        [items[1].id]: 'wrong second answer',
+        [items[1].id]: 'plural',
       },
     });
   }
@@ -396,25 +399,25 @@ it('uses the automatic delay for a whole-word morphology retry and final complet
   render(
     <Morphology exercise={exercise} resolvedItems={createGeneratedFormIdentificationItems(exercise, words)} {...done} />
   );
-  answer('first');
+  answer(['first']);
   act(() => jest.advanceTimersByTime(250));
-  answer('wrong');
+  answer(['plural']);
   act(() => jest.advanceTimersByTime(4999));
   expect(screen.getByText('amo')).toBeInTheDocument();
   act(() => jest.advanceTimersByTime(1));
   expect(screen.getByText('amant')).toBeInTheDocument();
-  answer('third');
+  answer(['third']);
   act(() => jest.advanceTimersByTime(250));
-  answer('plural');
+  answer(['plural']);
   act(() => jest.advanceTimersByTime(250));
   expect(screen.getByText('amo')).toBeInTheDocument();
-  answer('first');
+  answer(['first']);
   act(() => jest.advanceTimersByTime(250));
-  answer('singular');
+  answer(['singular']);
   expect(done.onCompletionAccepted).toHaveBeenCalledTimes(1);
   act(() => jest.advanceTimersByTime(5000));
   expect(done.onComplete).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('textbox')).toBeDisabled();
+  expect(screen.getByRole('combobox')).toBeDisabled();
 });
 
 it('holds a missed morphology word for the configured incorrect answer delay', () => {
@@ -613,23 +616,23 @@ it.each(['step', 'multi'])(
       />
     );
     const correct = (value: string) => {
-      answer(value);
+      answer([value]);
       act(() => jest.advanceTimersByTime(250));
     };
     correct('first');
-    answer('wrong');
+    answer(['plural']);
     act(() => jest.advanceTimersByTime(60000));
     expect(screen.getByText('amo')).toBeInTheDocument();
     expect(screen.getByText(/Correct answer/)).toBeInTheDocument();
     gotIt();
     expect(screen.getByText('amant')).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.getByRole('combobox')).toHaveValue('');
     correct('third');
     correct('plural');
     // The missed word comes back at its first step, so its earlier answer is asked again.
     expect(screen.getByText('amo')).toBeInTheDocument();
     correct('first');
-    answer('singular');
+    answer(['singular']);
     expect(done.onCompletionAccepted).toHaveBeenCalledWith(100);
   }
 );
@@ -722,7 +725,7 @@ it.each(['single', 'step'])('accepts first declension in morphology practice (%s
       {...done}
     />
   );
-  answer(variant === 'single' ? ['1'] : '1st');
+  answer(['1']);
   next();
   expect(done.onCompletionAccepted).toHaveBeenCalled();
   expect(done.onComplete).toHaveBeenCalledWith(100);

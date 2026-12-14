@@ -22,9 +22,9 @@ for (const mode of formats) {
     await signIn(page, E2E_USERS.scoreOnly);
     await page.goto('/test/' + E2E_IDS.scoreTest);
     await page.getByRole('button', { name: 'Start Test', exact: true }).click();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
     for (const [index, { expected, spelling }] of samples.entries()) {
       await expect(page.getByText(spelling, { exact: true })).toBeVisible();
-      const parts = Object.values(expected);
       if (mode === 'single-field') {
         const entry = page.getByRole('group', { name: 'Entry 1', exact: true }).nth(index);
         if (spelling === 'rosā') {
@@ -49,8 +49,10 @@ for (const mode of formats) {
         }
         await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
       } else {
-        for (const answer of parts) {
-          await page.getByRole('textbox').nth(index).fill(answer);
+        for (const [field, part] of Object.entries(expected)) {
+          const select = page.getByRole('combobox').nth(index);
+          await expect(select).toHaveAccessibleName(new RegExp(`^${field.replace('_', ' ')}$`, 'i'));
+          await select.selectOption(part === '1st' ? 'first' : part);
           await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
         }
       }
@@ -85,23 +87,40 @@ async function startRosae(page: Page, mode: 'require-all' | 'single-field') {
   await page.getByRole('button', { name: 'Start Test', exact: true }).click();
 }
 
-test('Require All stays typed and shows the previous answers in the student’s order', async ({ page }) => {
+test('Require All carries the student’s own dropdown order into the next step and review', async ({ page }) => {
   await startRosae(page, 'require-all');
-  await expect(page.getByText(/Enter 2 answers separated by semicolons/)).toBeVisible();
-  await expect(page.getByRole('combobox')).toHaveCount(0);
+  const fields = page.getByRole('combobox');
+  await expect(fields).toHaveCount(1);
+  await expect(page.getByText(/readings? required|answers? required|semicolons/i)).toHaveCount(0);
   const check = page.getByRole('button', { name: 'Check', exact: true });
-  await page.getByRole('textbox').fill('nom; gen');
+  await fields.first().selectOption('nominative');
+  await expect(check).toBeEnabled();
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await fields.nth(1).selectOption('genitive');
   await check.click();
-  await expect(page.getByText('Case: nom; gen')).toBeVisible();
-  await page.getByRole('textbox').fill('pl; sg');
+  await expect(page.getByRole('group', { name: 'Entry 1' })).toContainText('Case: Nominative');
+  await expect(page.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
+  await fields.first().selectOption('plural');
+  await fields.nth(1).selectOption('plural');
+  await expect(page.getByText(/Identical entries/)).toHaveCount(0);
   await check.click();
+  await expect(page.getByRole('status')).toContainText('Answers saved.');
+  await page.reload();
+  await page.getByRole('button', { name: /Continue Test/, exact: true }).click();
+  await page.getByRole('button', { name: 'Review section', exact: true }).click();
+  const review = page.getByTestId('section-answer-review');
+  await expect(review.getByRole('combobox')).toHaveCount(4);
+  const numbers = review.getByRole('group', { name: 'Identify Number' });
+  await expect(numbers.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
+  await numbers.getByRole('combobox').nth(1).selectOption('singular');
   await submitCurrentTest(page);
   await expect(page.getByText('2 / 2 points', { exact: true })).toBeVisible();
 });
 
 test('two readings survive test resume and can be edited in section review', async ({ page }, testInfo) => {
   await startRosae(page, 'single-field');
-  await expect(page.getByText('2 readings required.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Use Add entry for each additional reading/)).toBeVisible();
+  await expect(page.getByText(/readings? required/)).toHaveCount(0);
   const fields = page.getByRole('combobox');
   await fields.nth(0).selectOption('genitive');
   await fields.nth(1).selectOption('singular');
@@ -117,7 +136,7 @@ test('two readings survive test resume and can be edited in section review', asy
     .getByTestId('section-answer-review')
     .getByRole('group', { name: 'Identify Case, Number', exact: true });
   const restored = review.getByRole('combobox');
-  await expect(review).toHaveAccessibleDescription(/2 readings required/);
+  await expect(review).toHaveAccessibleDescription(/Use Add entry for each additional reading/);
   await expect(restored.nth(0)).toHaveValue('genitive');
   await expect(restored.nth(2)).toHaveValue('nominative');
   await restored.nth(3).selectOption('plural');
