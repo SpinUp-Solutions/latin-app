@@ -12,10 +12,6 @@ const mockCollection = jest.fn((collection: string) => ({
 
 jest.mock('next/server', () => jest.requireActual('./helpers/routeMocks'));
 
-jest.mock('firebase-admin', () => ({
-  auth: () => ({ verifyIdToken: mockVerifyIdToken }),
-}));
-
 jest.mock('@/src/lib/verifyAdminAccess', () => {
   class AdminAccessError extends Error {
     status = 401;
@@ -28,6 +24,7 @@ jest.mock('@/src/lib/verifyAdminAccess', () => {
 });
 
 jest.mock('@/src/services/firebase-admin', () => ({
+  adminAuth: { verifyIdToken: () => mockVerifyIdToken() },
   adminDb: {
     collection: (collection: string) => mockCollection(collection),
     runTransaction: (...args: unknown[]) => mockRunTransaction(...args),
