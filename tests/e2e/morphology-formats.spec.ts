@@ -62,7 +62,7 @@ for (const mode of formats) {
   });
 }
 
-async function startRosae(page: Page, mode: 'require-all' | 'single-field') {
+async function startRosae(page: Page, mode: (typeof formats)[number]) {
   await seedAcceptanceData();
   const noun = examples.find(example => example[0] === 'noun')!;
   const { word, exercise } = morphologyFixture(noun, mode);
@@ -86,6 +86,30 @@ async function startRosae(page: Page, mode: 'require-all' | 'single-field') {
   await page.goto('/test/' + E2E_IDS.scoreTest);
   await page.getByRole('button', { name: 'Start Test', exact: true }).click();
 }
+
+test('submitted step-by-step review explains why genitive plural was rejected for rosae', async ({
+  page,
+}, testInfo) => {
+  await startRosae(page, 'step-by-step');
+  const check = page.getByRole('button', { name: 'Check', exact: true });
+  await page.getByRole('combobox', { name: 'Case' }).selectOption('genitive');
+  await check.click();
+  await page.getByRole('combobox', { name: 'Number' }).selectOption('plural');
+  await check.click();
+  await submitCurrentTest(page);
+  await expect(page.getByText('1 / 2 points', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Review answers' }).click();
+  const toggle = page.getByRole('button', { name: /Exercise 1: noun/i });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const number = page.getByText('rosa — number', { exact: true }).locator('..');
+  await expect(number).toContainText('Incorrect');
+  const accepted = number.getByText('Accepted answers:', { exact: true }).locator('..');
+  await expect(accepted).toContainText('singular');
+  await expect(accepted).not.toContainText('plural');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  await (await download).saveAs(testInfo.outputPath('rosae.pdf'));
+});
 
 test('Require All carries the student’s own dropdown order into the next step and review', async ({ page }) => {
   await startRosae(page, 'require-all');

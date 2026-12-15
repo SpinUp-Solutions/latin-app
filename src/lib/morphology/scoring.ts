@@ -324,7 +324,14 @@ export const validatePartialMultiAnswerPaths = (
   return { isCorrect: failedSlots.length === 0, failedSlots, orderedReadings };
 };
 
-type FormItemUnits = [itemId: string, units: { earnedUnits: number; availableUnits: number }];
+type FormItemUnits = [
+  itemId: string,
+  units: {
+    earnedUnits: number;
+    availableUnits: number;
+    stepKey?: Pick<FormIdentificationItem, 'correctAnswer' | 'acceptedAnswers'>;
+  },
+];
 
 /** A word carries one unit, however many answers it expects, split evenly across its questions. */
 const shareOfWord = (earnedFraction: number, questionCount: number) => ({
@@ -378,12 +385,17 @@ export function scoreGeneratedFormIdentificationItems(
     const previousAnswers: Record<string, string> = {};
     for (const item of items) {
       const answer = answers[item.id] ?? '';
-      const isCorrect = validateGeneratedFormIdentificationExercise(
-        answer,
-        narrowFormIdentificationItem(item, previousAnswers)
-      ).isCorrect;
+      const step = narrowFormIdentificationItem(item, previousAnswers);
+      const { isCorrect } = validateGeneratedFormIdentificationExercise(answer, step);
       if (isCorrect) previousAnswers[item.step] = answer;
-      scores.push([item.id, shareOfWord(isCorrect ? 1 : 0, items.length)]);
+      // The submitted review must explain the mark using the same narrowed readings.
+      scores.push([
+        item.id,
+        {
+          ...shareOfWord(isCorrect ? 1 : 0, items.length),
+          stepKey: { correctAnswer: step.correctAnswer, acceptedAnswers: step.acceptedAnswers },
+        },
+      ]);
     }
   }
   return scores;

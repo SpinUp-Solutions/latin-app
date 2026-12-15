@@ -934,13 +934,14 @@ function buildGeneratedFormIdentificationReview(
       };
     }
     if (isStepItem(item)) {
+      const key = scores.get(item.id)?.stepKey ?? item;
       return {
         id: item.id,
         word: item.word,
         selected_form: item.selected_form,
         step: item.step,
-        correctAnswer: item.correctAnswer,
-        acceptedAnswers: item.acceptedAnswers,
+        correctAnswer: key.correctAnswer,
+        acceptedAnswers: key.acceptedAnswers,
       };
     }
     return {
