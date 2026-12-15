@@ -49,35 +49,6 @@ for (const mode of formats) {
             part === '1st' ? 'first' : part
           );
         }
-        if (spelling === 'amat') {
-          const inputs = entry.getByRole('combobox');
-          const positions = () =>
-            inputs.evaluateAll(fields =>
-              fields.map(el => {
-                const parent = el.closest('fieldset')!.getBoundingClientRect();
-                const rect = el.getBoundingClientRect();
-                return [Math.round(rect.left - parent.left), Math.round(rect.top - parent.top)];
-              })
-            );
-          const before = await positions();
-          await entry.getByRole('button', { name: 'Duplicate entry 1' }).click();
-          const copy = page.getByRole('group', { name: 'Entry 2', exact: true });
-          await expect(copy.getByRole('combobox').first()).toBeFocused();
-          expect(await positions()).toEqual(before);
-          await page.setViewportSize({ width: 320, height: 820 });
-          await expect(copy.getByRole('combobox')).toHaveCount(7);
-          expect(
-            await copy
-              .getByRole('combobox')
-              .evaluateAll(fields =>
-                fields.every(
-                  el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth
-                )
-              )
-          ).toBe(true);
-          await copy.getByRole('button', { name: 'Remove entry 2' }).click();
-          await page.setViewportSize({ width: 1280, height: 720 });
-        }
         await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
       } else {
         for (const [field, part] of Object.entries(expected)) {

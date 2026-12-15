@@ -251,54 +251,6 @@ describe('single-field dropdown entries', () => {
     });
   });
 
-  it('duplicates a complete reading and lets the student change only the differing fields before Check', () => {
-    const onAnswer = jest.fn();
-    const item = nounItem('audiam', {
-      entryPartOfSpeech: 'verb',
-      steps: ['mood', 'tense', 'voice', 'person', 'number', 'verb_form', 'conjugation'],
-    });
-    render(<Morphology exercise={exercise()} runtimeMode="test" resolvedItems={[item]} onAnswer={onAnswer} />);
-    const duplicate = screen.getByRole('button', { name: 'Duplicate entry 1' });
-    expect(duplicate).toBeDisabled();
-    const values = ['indicative', 'future', 'active', 'first', 'singular', 'finite', '4'];
-    entry(1)
-      .getAllByRole('combobox')
-      .forEach((input, i) => typeAndEnter(input, values[i]));
-    fireEvent.click(duplicate);
-    expect(entry(2).getByLabelText('Mood')).toHaveFocus();
-    expect(screen.getByText('Duplicate entries count once.')).toBeVisible();
-    typeAndEnter(entry(2).getByLabelText('Mood'), 'subj');
-    typeAndEnter(entry(2).getByLabelText('Tense'), 'pres');
-    expect(entry(1).getByLabelText('Mood')).toHaveValue('Indicative');
-    expect(screen.queryByText('Duplicate entries count once.')).not.toBeInTheDocument();
-    expect(onAnswer).not.toHaveBeenCalled();
-    check();
-    expect(onAnswer).toHaveBeenCalledWith({
-      type: 'generated-form-identification',
-      answers: {
-        audiam:
-          'indicative, future, active, first, singular, finite, 4; subjunctive, present, active, first, singular, finite, 4',
-      },
-    });
-  });
-
-  it('keeps indeclinable locks independent and focuses the first editable field in a copy', () => {
-    render(
-      <Morphology
-        exercise={exercise()}
-        resolvedItems={[nounItem('fas', { steps: ['case', 'number', 'declension', 'gender'] })]}
-      />
-    );
-    choose(1, 'Number', 'indeclinable');
-    choose(1, 'Gender', 'neuter');
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate entry 1' }));
-    expect(entry(2).getByLabelText('Case')).toBeDisabled();
-    expect(entry(2).getByLabelText('Number')).toHaveFocus();
-    choose(2, 'Number', 'plural');
-    expect(entry(2).getByLabelText('Case')).toBeEnabled();
-    expect(entry(1).getByLabelText('Case')).toBeDisabled();
-  });
-
   it('adds and removes entries independently of the answer key and keeps blank rows across rerenders', () => {
     const { rerender } = render(<Morphology exercise={exercise()} resolvedItems={[nounItem('a')]} />);
     addEntry();

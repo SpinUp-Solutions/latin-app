@@ -4,8 +4,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, Lock } from 'lucide-react';
 import { Input } from '@/src/components/ui/input';
-import { formatLabel } from '@/src/utils/label-formatter';
-import styles from './morphology-entry.module.css';
 import { cn } from '@/src/lib/utils';
 import { getAcceptedAnswersForStep } from '@/src/lib/morphology/answer-spellings';
 import { optionLabel } from '@/src/lib/morphology/entries';
@@ -119,15 +117,7 @@ export function MorphologyCombobox({ id, step, choices, value, locked, described
         if (!next) setMenu(null);
       }}>
       <Popover.Anchor asChild>
-        <div className={cn(styles.cell, 'group relative min-w-0')}>
-          <label
-            htmlFor={id}
-            className={cn(
-              styles.label,
-              'pointer-events-none absolute text-xs font-medium text-stone-500 group-focus-within:text-roman-red'
-            )}>
-            {formatLabel(step)}
-          </label>
+        <div className="relative min-w-0 flex-[3_1_12.5rem]">
           <Input
             ref={input}
             id={id}
@@ -153,13 +143,12 @@ export function MorphologyCombobox({ id, step, choices, value, locked, described
             onChange={event => setMenu({ query: event.target.value, highlight: event.target.value ? 0 : -1 })}
             onKeyDown={handleKey}
             className={cn(
-              styles.input,
-              'rounded-lg border-stone-300 bg-white font-medium text-slate-900 placeholder:font-normal placeholder:text-stone-400 hover:border-stone-400 focus:border-roman-red focus:outline-none focus:ring-2 focus:ring-roman-red/15 focus-visible:ring-roman-red/15 focus-visible:ring-offset-0',
+              'rounded-lg border-slate-300 bg-white pr-8 text-slate-900 shadow-sm hover:border-slate-400 focus:border-roman-red focus-visible:ring-roman-red/40 focus-visible:ring-offset-0',
               locked && 'border-dashed bg-slate-100 text-slate-500 shadow-none disabled:opacity-100'
             )}
           />
           <Icon
-            className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
             aria-hidden="true"
           />
         </div>
@@ -177,7 +166,7 @@ export function MorphologyCombobox({ id, step, choices, value, locked, described
             if (event.target === input.current) event.preventDefault();
           }}
           onMouseDown={event => event.preventDefault()}
-          className="z-50 min-w-[min(13rem,90vw)] max-h-[min(16rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-900 shadow-lg">
+          className="z-50 max-h-[min(16rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-900 shadow-lg">
           {matches.map((choice, index) => (
             <div
               key={choice.value}
