@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/src/components/ui/alert';
 import { Label } from '@/src/components/ui/label';
 import { GeneratedFormIdentificationExercise } from '@/src/types/exercises/generated-form-identification';
 import { useAppSelector } from '@/src/store/hooks';
+import { getApiErrorMessage } from '@/src/store/api/baseQuery';
 import { SimpleInput, SimpleTextarea } from '@/src/components/ui/form-components';
 import { ExerciseFeedbackSection } from './ExerciseFeedbackSection';
 import { AudioUploadSection } from './AudioUploadSection';
@@ -84,26 +85,28 @@ const GeneratedFormIdentificationEditorView: React.FC<{
         <CardContent className="p-4">
           <div className="space-y-2">
             <label className="block text-sm font-medium">Exercise Mode</label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
+                aria-pressed={!isSingleField}
                 variant={!isSingleField ? 'default' : 'outline'}
+                className={isSingleField ? 'border-slate-300 text-slate-700 hover:bg-slate-50' : undefined}
                 size="sm"
                 onClick={() => setMode('step-by-step')}>
-                Step-by-Step
+                Step-by-step
               </Button>
               <Button
                 type="button"
+                aria-pressed={isSingleField}
                 variant={isSingleField ? 'default' : 'outline'}
+                className={!isSingleField ? 'border-slate-300 text-slate-700 hover:bg-slate-50' : undefined}
                 size="sm"
                 onClick={() => setMode('single-field')}>
-                Single Field
+                All fields together
               </Button>
             </div>
             <p className="text-xs text-gray-500">
-              {isSingleField
-                ? 'Students choose each field from a dropdown, one entry per reading, and add or remove entries themselves. Test attempts started before dropdowns keep the typed format: commas between fields, semicolons between readings.'
-                : 'Students answer one step at a time'}
+              {isSingleField ? 'Students answer all fields at once.' : 'Students answer one step at a time.'}
             </p>
           </div>
           {!isSingleField && (
@@ -119,12 +122,11 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                   }
                 />
                 <Label htmlFor="requireAllPrimaryAnswers" className="text-sm cursor-pointer">
-                  Require all primary answers
+                  Require all selected forms
                 </Label>
               </div>
               <p className="text-xs text-gray-500 ml-6">
-                Students must enter all primary path answers for each step, separated by semicolons. Order must be
-                consistent across steps.
+                Students must enter every selected form in the same order across steps.
               </p>
             </div>
           )}
@@ -221,6 +223,17 @@ const GeneratedFormIdentificationEditorView: React.FC<{
             <span>Loading paradigm information...</span>
           </CardContent>
         </Card>
+      ) : editor.paradigmInfo.error ? (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Could not load paradigms</AlertTitle>
+          <AlertDescription>
+            {getApiErrorMessage(editor.paradigmInfo.error, 'Failed to load paradigms for this pool.')}{' '}
+            <Button type="button" variant="link" className="h-auto p-0" onClick={editor.paradigmInfo.retry}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : editor.paradigmInfo.availableParadigms.length > 0 ? (
         <MultiParadigmConfigSection
           availableParadigms={editor.paradigmInfo.availableParadigms}
@@ -235,7 +248,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
             {editor.config.wordSource === 'pool' && !editor.config.poolId
               ? 'Select a vocabulary pool above to see available paradigms.'
               : editor.config.wordSource === 'pool'
-                ? 'The selected pool has no words. Add words to the pool or choose a different one.'
+                ? 'No supported paradigms in this pool.'
                 : 'No paradigms available for the current filter settings.'}
           </CardContent>
         </Card>

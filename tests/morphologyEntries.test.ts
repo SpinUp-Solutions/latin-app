@@ -2,7 +2,6 @@ import { createGeneratedFormIdentificationItems } from '@/src/lib/morphology/ite
 import { sanitizeTestDeliveryState } from '@/src/lib/tests/delivery';
 import { examples, morphologyFixture } from './helpers/morphologyExamples';
 import {
-  canRestoreEntries,
   changeEntry,
   entryOptions,
   entryValue,
@@ -13,6 +12,7 @@ import {
 } from '@/src/lib/morphology/entries';
 import { dropdownPartOfSpeech } from '@/src/lib/morphology/entry-eligibility';
 import { scoreSingleFieldFormIdentificationAnswer } from '@/src/lib/morphology/scoring';
+import { reviewAnswerDisplay } from '@/src/lib/morphology/review-display';
 import { getAcceptedAnswersForStep } from '@/src/lib/morphology/answer-spellings';
 import type {
   FormIdentificationStep,
@@ -43,6 +43,11 @@ const required = [
 ];
 const grade = (text: string, prompt = item) => scoreSingleFieldFormIdentificationAnswer(text, prompt).earnedUnits;
 
+it('uses the dropdown labels for newly submitted review and PDF keys without rewriting legacy displays', () => {
+  expect(reviewAnswerDisplay(item)).toBe('Nominative, Plural; Genitive, Singular');
+  expect(reviewAnswerDisplay({ ...item, entryPartOfSpeech: undefined })).toBe(item.correctAnswerDisplay);
+});
+
 it.each([
   [required, 4],
   [required.slice(0, 1), 2],
@@ -54,7 +59,7 @@ it.each([
 ] as [MorphologyEntry[], number][])('grades dropdown entries like the frozen reading key: %j', (entries, earned) => {
   const serialized = serializeEntries(entries, item.steps, 'noun');
   expect(grade(serialized)).toBeCloseTo(earned);
-  expect(serializeEntries(restoreEntries(serialized, item.steps, 'noun'), item.steps, 'noun')).toEqual(serialized);
+  expect(serializeEntries(restoreEntries(serialized, item.steps, 'noun')!, item.steps, 'noun')).toEqual(serialized);
 });
 
 it('lets students choose indeclinable for an ordinary noun without awarding its case or number', () => {
@@ -96,7 +101,7 @@ it('keeps concrete case and number choices available for a declined form of an i
     ...prompt,
     primaryFormPaths: [{ declension: 'indeclinable', case: 'indeclinable', number: 'indeclinable', gender: 'neuter' }],
   };
-  const restored = restoreEntries(serializeEntries([invariant], steps, 'noun'), steps, 'noun')[0];
+  const restored = restoreEntries(serializeEntries([invariant], steps, 'noun'), steps, 'noun')![0];
   expect(isEntryFieldLocked(restored, 'case', 'noun')).toBe(true);
   expect(grade(serializeEntries([restored], steps, 'noun'), invariantKey)).toBe(4);
 });
@@ -143,19 +148,19 @@ it('keeps a playable text input when even an optional saved reading has an uncat
 
 it('keeps old free text editable without truncating, replacing or silently normalizing the student’s guesses', () => {
   for (const saved of ['nom,sg', 'nominative, singular, extra', 'typo, plural', 'nominative, plural; ;']) {
-    expect(canRestoreEntries(saved, item.steps, 'noun')).toBe(false);
+    expect(restoreEntries(saved, item.steps, 'noun')).toBeNull();
   }
   for (const saved of ['', 'nominative, plural', ', singular', 'genitive, ; , plural']) {
-    expect(canRestoreEntries(saved, item.steps, 'noun')).toBe(true);
+    expect(restoreEntries(saved, item.steps, 'noun')).not.toBeNull();
   }
 });
 
 it('restores indeclinable entries only when the linked fields can be selected together', () => {
   const steps = ['case', 'number', 'gender'] as const;
   const declensionSteps = ['declension', 'case', 'number'] as const;
-  expect(canRestoreEntries('indeclinable, plural, feminine', steps, 'noun')).toBe(false);
-  expect(canRestoreEntries('indeclinable, indeclinable, neuter', steps, 'noun')).toBe(true);
-  expect(canRestoreEntries('indeclinable declension, nominative, singular', declensionSteps, 'noun')).toBe(true);
+  expect(restoreEntries('indeclinable, plural, feminine', steps, 'noun')).toBeNull();
+  expect(restoreEntries('indeclinable, indeclinable, neuter', steps, 'noun')).not.toBeNull();
+  expect(restoreEntries('indeclinable declension, nominative, singular', declensionSteps, 'noun')).not.toBeNull();
 });
 
 it('does not couple gender and number on a participle or a gendered pronoun', () => {

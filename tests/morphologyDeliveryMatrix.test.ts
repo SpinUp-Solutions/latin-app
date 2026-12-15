@@ -21,10 +21,9 @@ describe.each(examples)('%s', (...example) => {
       resolvedExercises: { exercise: { items } },
     });
     for (const prompt of delivery.resolvedExercises.exercise.items) {
-      expect(prompt).toMatchObject({ selected_form: spelling, expectedAnswerCount: 1 });
-      if (mode === 'single-field') expect(prompt).toHaveProperty('entryPartOfSpeech', word.data.part_of_speech);
-      else expect(prompt).not.toHaveProperty('entryPartOfSpeech');
+      expect(prompt).toMatchObject({ selected_form: spelling, entryPartOfSpeech: word.data.part_of_speech });
       for (const field of [
+        'expectedAnswerCount',
         'primaryFormPaths',
         'optionalFormPaths',
         'acceptedAnswers',

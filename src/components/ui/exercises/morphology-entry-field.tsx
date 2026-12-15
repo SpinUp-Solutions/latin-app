@@ -8,81 +8,49 @@ import { formatLabel } from '@/src/utils/label-formatter';
 import {
   changeEntry,
   entryOptions,
+  entryProgress,
   entryValue,
   isEntryFieldLocked,
-  type EntryPartOfSpeech,
+  optionLabel,
+  serializeEntries,
+  type EntryDraft,
+  type MorphologyDraft,
   type MorphologyEntry,
+  type PreviousStep,
 } from '@/src/lib/morphology/entries';
-import {
-  EntryPartOfSpeechSchema,
-  FormIdentificationStepSchema,
-  type FormIdentificationStep,
-} from '@/src/types/exercises/schemas/form-identification';
-
-/**
- * Dropdown settings for a single-field prompt, or null when it predates entryPartOfSpeech or carries
- * values this client does not recognise. Such prompts keep the text input.
- */
-const entryStepsSchema = FormIdentificationStepSchema.array().min(1);
-export function entryFieldConfig(prompt: object) {
-  if (!('entryPartOfSpeech' in prompt) || !('steps' in prompt)) return null;
-  const partOfSpeech = EntryPartOfSpeechSchema.safeParse(prompt.entryPartOfSpeech);
-  const steps = entryStepsSchema.safeParse(prompt.steps);
-  return partOfSpeech.success && steps.success ? { partOfSpeech: partOfSpeech.data, steps: steps.data } : null;
-}
+import type { MorphologyResponseFormat } from '@/src/lib/morphology/response-format';
+import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 
 interface Props {
-  entries: MorphologyEntry[];
-  steps: readonly FormIdentificationStep[];
-  partOfSpeech: EntryPartOfSpeech;
-  onChange: (entries: MorphologyEntry[]) => void;
+  field: EntryDraft;
+  previous: PreviousStep[];
+  onChange: (draft: MorphologyDraft) => void;
   /** Adds a Check button. Without it, as in section review, each selection is the answer. */
   onSubmit?: () => void;
-  /** Whether Check can run, given the serialized answer. */
-  canSubmit?: boolean;
+  practice?: boolean;
   disabled?: boolean;
-  /** Accessible name of the whole answer. */
-  legend?: string;
-  showLegend?: boolean;
-  /** Guidance shown under a visible legend and announced with the group. */
-  description?: React.ReactNode;
 }
 
 const SELECT_CLASSNAME =
-  'h-10 w-full appearance-none truncate rounded-lg border border-slate-300 bg-white pl-3 pr-9 text-sm text-slate-900 shadow-sm transition-colors hover:border-slate-400 focus-visible:border-roman-red focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-roman-red/40 disabled:cursor-not-allowed';
-
-/**
- * Phones get one row per field with the label beside its dropdown, so values are not cut off. Wider
- * screens use balanced columns, so no row ends with a lone dropdown where it can be avoided.
- */
-const GRID_COLUMNS: Record<number, string> = {
-  1: 'sm:max-w-sm',
-  2: 'sm:grid-cols-2',
-  3: 'sm:grid-cols-3',
-  4: 'sm:grid-cols-2 lg:grid-cols-4',
-  5: 'sm:grid-cols-3',
-  6: 'sm:grid-cols-3',
-};
-const MANY_FIELD_COLUMNS = 'sm:grid-cols-3 lg:grid-cols-4';
+  'h-10 w-full appearance-none rounded-lg border border-slate-300 bg-white pl-3 pr-8 text-sm text-slate-900 shadow-sm transition-colors hover:border-slate-400 focus-visible:border-roman-red focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-roman-red/40 disabled:cursor-not-allowed';
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 
-/**
- * One row of dropdowns per entry, one dropdown per configured step. The options depend only on the
- * prompt, and students may add as many entries as they like, independently of the answer key.
- */
-export function MorphologyEntryField({
-  entries,
-  steps,
-  partOfSpeech,
-  onChange,
-  onSubmit,
-  canSubmit = false,
-  disabled,
-  legend = 'Your answer',
-  showLegend = false,
-  description,
-}: Props) {
+const instructions: Partial<Record<MorphologyResponseFormat, string>> = {
+  'all-readings': 'Add each answer in the same order across steps.',
+  'single-field': 'Add an entry for each answer.',
+};
+
+/** Rows, choices, and Check depend only on the prompt and the student's own selections. */
+export function MorphologyEntryField({ field, previous, onChange, onSubmit, practice = false, disabled }: Props) {
+  const { entries, steps, partOfSpeech, format } = field;
+  const allowMultiple = format !== 'one-reading';
+  const instruction = instructions[format];
+  const { hasAnswer, partial, duplicate } = entryProgress(field);
+  const canSubmit = hasAnswer && !(practice && partial);
+  const options = steps.map(step => ({ step, choices: entryOptions(step, partOfSpeech, steps) }));
+  const changeRows = (rows: MorphologyEntry[]) =>
+    onChange({ field: { ...field, entries: rows }, answer: serializeEntries(rows, steps, partOfSpeech, format) });
   const baseId = useId();
   const fieldRef = useRef<HTMLFieldSetElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -105,10 +73,10 @@ export function MorphologyEntryField({
   }, [disabled, hasCheck]);
 
   const update = (index: number, step: FormIdentificationStep, value: string) =>
-    onChange(entries.map((entry, i) => (i === index ? changeEntry(entry, step, value, partOfSpeech) : entry)));
+    changeRows(entries.map((entry, i) => (i === index ? changeEntry(entry, step, value, partOfSpeech) : entry)));
 
   const remove = (index: number) => {
-    onChange(entries.filter((_, i) => i !== index));
+    changeRows(entries.filter((_, i) => i !== index));
     addButtonRef.current?.focus();
   };
 
@@ -117,14 +85,12 @@ export function MorphologyEntryField({
       <fieldset
         ref={fieldRef}
         disabled={disabled}
-        aria-describedby={description ? `${baseId}-description` : undefined}
-        className="space-y-3 disabled:opacity-60">
-        <legend className={showLegend ? 'text-sm font-medium leading-relaxed text-slate-700' : 'sr-only'}>
-          {legend}
-        </legend>
-        {description && (
-          <p id={`${baseId}-description`} className="!mt-1 text-xs leading-relaxed text-roman-stone">
-            {description}
+        aria-describedby={instruction ? `${baseId}-description` : undefined}
+        className="min-w-0 space-y-3 disabled:opacity-70">
+        <legend className="sr-only">Identify {steps.map(formatLabel).join(', ')}</legend>
+        {instruction && (
+          <p id={`${baseId}-description`} className="!mt-0 text-xs text-slate-500">
+            {instruction}
           </p>
         )}
         {entries.map((entry, index) => {
@@ -133,60 +99,62 @@ export function MorphologyEntryField({
           const lockedSteps = steps.filter(step => isEntryFieldLocked(entry, step, partOfSpeech));
           const noteId = `${baseId}-${index}-locked`;
           return (
-            <fieldset key={index} className="relative rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4">
-              <legend className="float-left mb-2.5 flex h-7 items-center text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {entryLabel}
-              </legend>
+            <fieldset key={index} className="relative min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              {allowMultiple && (
+                <legend className="float-left mb-2 flex h-6 items-center text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  {entryLabel}
+                </legend>
+              )}
               {entries.length > 1 && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="absolute right-1.5 top-2.5 h-7 gap-1 px-2 font-sans text-xs text-slate-500 hover:bg-red-50 hover:text-roman-red sm:right-2.5 sm:top-3.5"
+                  className="absolute right-1.5 top-2 h-8 gap-1 px-2 font-sans text-xs text-slate-600 hover:bg-red-50 hover:text-roman-red"
                   aria-label={`Remove entry ${index + 1}`}
                   onClick={() => remove(index)}>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                   Remove
                 </Button>
               )}
-              <div
-                className={cn(
-                  'clear-left grid gap-x-3 gap-y-2 sm:gap-y-3',
-                  GRID_COLUMNS[steps.length] ?? MANY_FIELD_COLUMNS
-                )}>
-                {steps.map(step => {
+              {previous.length > 0 && (
+                <div className="clear-left mb-2 flex flex-wrap gap-x-3 text-sm text-slate-600">
+                  {previous.map(({ step, values }) => (
+                    <span key={step}>
+                      {formatLabel(step)}: {values[index] ? optionLabel(values[index]) : '—'}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="clear-left grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-x-3 gap-y-2">
+                {options.map(({ step, choices }) => {
                   const id = `${baseId}-${index}-${step}`;
                   const locked = isEntryFieldLocked(entry, step, partOfSpeech);
                   const value = entryValue(entry, step, partOfSpeech);
-                  const options = entryOptions(step, partOfSpeech, steps);
-                  // Keep an unexpected restored value visible instead of silently showing a blank choice.
-                  if (value && !options.some(option => option.value === value)) {
-                    options.push({ value, label: formatLabel(value) });
-                  }
                   const Icon = locked ? Lock : ChevronDown;
                   return (
-                    <div
-                      key={step}
-                      className="grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-3 sm:block">
-                      <label htmlFor={id} className="block truncate text-xs font-medium text-slate-600 sm:mb-1">
+                    <div key={step} className="flex min-w-0 flex-wrap items-center gap-1">
+                      <label htmlFor={id} className="flex-[1_1_6rem] text-xs font-medium text-slate-600">
                         {formatLabel(step)}
                       </label>
-                      <div className="relative">
+                      <div className="relative min-w-0 flex-[3_1_10.5rem]">
                         <select
                           id={id}
                           value={value}
                           disabled={locked}
-                          aria-describedby={locked ? noteId : undefined}
+                          aria-describedby={
+                            locked || (lockedSteps.length && entry.invariantStep === step) ? noteId : undefined
+                          }
                           onChange={event => update(index, step, event.target.value)}
                           className={cn(
                             SELECT_CLASSNAME,
                             locked && 'border-dashed bg-slate-100 text-slate-500 shadow-none hover:border-slate-300',
-                            !locked && !value && 'text-slate-400'
+                            !locked && !value && 'text-slate-500'
                           )}>
                           <option value="" className="text-slate-400">
                             Choose…
                           </option>
-                          {options.map(option => (
+                          {choices.map(option => (
                             <option key={option.value} value={option.value} className="text-slate-900">
                               {option.label}
                             </option>
@@ -214,30 +182,38 @@ export function MorphologyEntryField({
           );
         })}
       </fieldset>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          ref={addButtonRef}
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          disabled={disabled}
-          onClick={() => {
-            focusAddedEntry.current = true;
-            onChange([...entries, { values: {} }]);
-          }}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add entry
-        </Button>
-        {hasCheck && (
-          <Button
-            type="submit"
-            disabled={disabled || !canSubmit}
-            className="min-w-24 bg-roman-red text-white hover:bg-red-700">
-            Check
-          </Button>
-        )}
+      <div aria-live="polite" className="text-xs text-slate-500 empty:hidden">
+        {duplicate && <p>Duplicate entries count once.</p>}
+        {practice && partial && <p>Complete all fields before checking.</p>}
       </div>
+      {(allowMultiple || hasCheck) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {allowMultiple && (
+            <Button
+              ref={addButtonRef}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5 border-slate-300 bg-white font-sans text-roman-red hover:bg-red-50"
+              disabled={disabled}
+              onClick={() => {
+                focusAddedEntry.current = true;
+                changeRows([...entries, { values: {} }]);
+              }}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add entry
+            </Button>
+          )}
+          {hasCheck && (
+            <Button
+              type="submit"
+              disabled={disabled || !canSubmit}
+              className="ml-auto min-w-24 bg-roman-red text-white hover:bg-red-700">
+              Check
+            </Button>
+          )}
+        </div>
+      )}
     </>
   );
 

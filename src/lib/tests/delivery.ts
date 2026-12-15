@@ -1,10 +1,5 @@
-import { isMultiAnswerItem, isStepItem } from '@/src/lib/morphology/items';
+import type { ResolvedFormIdentificationItem } from '@/src/lib/morphology/items';
 import type { Exercise } from '@/src/types/exercises';
-import type {
-  FormIdentificationItem,
-  MultiAnswerFormIdentificationItem,
-  SingleFieldFormIdentificationItem,
-} from '@/src/types/exercises/schemas/form-identification';
 import type { ListeningPassageExercise } from '@/src/types/exercises/listening-passage';
 import type { EmphasisContent, TableContent, TextContent } from '@/src/types/content';
 import type { Page, RenderableContentItem } from '@/src/types/page';
@@ -373,7 +368,8 @@ export function projectSupportingContent(item: RenderableContentItem) {
   }
 }
 
-function projectFormIdentificationStepItem(item: FormIdentificationItem) {
+/** Only the questions and dropdown vocabulary are public, never the number of readings. */
+function projectFormIdentificationItem(item: ResolvedFormIdentificationItem) {
   return compact({
     id: item.id,
     wordId: item.wordId,
@@ -382,40 +378,10 @@ function projectFormIdentificationStepItem(item: FormIdentificationItem) {
     dictionary_entry: item.dictionary_entry,
     selected_form: item.selected_form,
     hasSelectedForm: item.hasSelectedForm,
-    step: item.step,
-    expectedAnswerCount: 1,
-  });
-}
-
-function projectSingleFieldFormIdentificationItem(item: SingleFieldFormIdentificationItem) {
-  return compact({
-    id: item.id,
-    wordId: item.wordId,
-    word: item.word,
-    root_word: item.root_word,
-    dictionary_entry: item.dictionary_entry,
-    selected_form: item.selected_form,
-    hasSelectedForm: item.hasSelectedForm,
-    steps: item.steps,
     entryPartOfSpeech: item.entryPartOfSpeech,
-    expectedAnswerCount: item.primaryFormPaths.length,
-  });
-}
-
-function projectMultiAnswerFormIdentificationItem(item: MultiAnswerFormIdentificationItem) {
-  return compact({
-    id: item.id,
-    wordId: item.wordId,
-    word: item.word,
-    root_word: item.root_word,
-    dictionary_entry: item.dictionary_entry,
-    selected_form: item.selected_form,
-    hasSelectedForm: item.hasSelectedForm,
-    step: item.step,
-    steps: item.steps,
-    stepIndex: item.stepIndex,
-    totalSteps: item.totalSteps,
-    expectedAnswerCount: item.expectedAnswerCount,
+    ...('step' in item && { step: item.step }),
+    ...('steps' in item && { steps: item.steps }),
+    ...('stepIndex' in item && { stepIndex: item.stepIndex, totalSteps: item.totalSteps }),
   });
 }
 
@@ -429,9 +395,7 @@ function projectGeneratedTranslationItem(item: GeneratedTranslationItem) {
 
 function sanitizeResolvedItem(item: ResolvedGeneratedItem): unknown {
   if (!('wordId' in item)) return projectGeneratedTranslationItem(item);
-  if (isStepItem(item)) return projectFormIdentificationStepItem(item);
-  if (isMultiAnswerItem(item)) return projectMultiAnswerFormIdentificationItem(item);
-  return projectSingleFieldFormIdentificationItem(item);
+  return projectFormIdentificationItem(item);
 }
 
 function sanitizePage(page: Page): Page {

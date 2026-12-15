@@ -1,7 +1,7 @@
 import { Card, CardContent } from '@/src/components/ui/card';
 import type { ResolvedGeneratedItem, ResolvedFormIdentificationItem } from '@/src/lib/tests/generated-exercises';
-import { requiredReadings } from '@/src/lib/morphology/answer-key';
-import { formatSingleFieldReadings } from '@/src/lib/morphology/readings';
+import { MorphologyReadings } from '@/src/components/ui/exercises/morphology-readings';
+import { formatLabel } from '@/src/utils/label-formatter';
 
 /** Show one card per occurrence, even when two occurrences come from the same vocabulary document. */
 export function MorphologyPreview({ items }: { items: ResolvedGeneratedItem[] }) {
@@ -16,9 +16,7 @@ export function MorphologyPreview({ items }: { items: ResolvedGeneratedItem[] })
   return [...words.values()].map(group => {
     const first = group[0];
     const steps = 'steps' in first ? first.steps : group.flatMap(item => ('step' in item ? [item.step] : []));
-    const slots = requiredReadings(first);
     const anyReading = 'acceptedAnswers' in first;
-    const requiredCount = anyReading ? 1 : slots.length;
     return (
       <Card key={first.wordId}>
         <CardContent className="p-3 space-y-1">
@@ -28,41 +26,12 @@ export function MorphologyPreview({ items }: { items: ResolvedGeneratedItem[] })
           {first.hasSelectedForm && first.selected_form !== first.root_word && (
             <div className="text-xs text-gray-500">Root: {first.dictionary_entry || first.root_word}</div>
           )}
-          <div className="text-sm">
-            {requiredCount} {requiredCount === 1 ? 'reading' : 'readings'} required ·{' '}
-            {steps.map(step => step.replace(/_/g, ' ')).join(', ')}
-          </div>
-          {'entryPartOfSpeech' in first && first.entryPartOfSpeech && (
-            <p className="text-xs text-gray-500">
-              Students start with Entry 1 and use Add entry for each further reading.
-            </p>
-          )}
-          <ol className="text-sm">
-            {slots.map((readings, index) => (
-              <li key={index}>
-                <strong>{slots.length === 1 ? 'Answer:' : `Reading ${index + 1}:`}</strong>{' '}
-                {readings.map(path => formatSingleFieldReadings(steps, [path])).join(' or ')}
-              </li>
-            ))}
-          </ol>
-          {first.optionalFormPaths.length > 0 && (
-            <div className="text-sm">
-              <strong>Optional:</strong> {formatSingleFieldReadings(steps, first.optionalFormPaths)}
-              <span className="block text-xs">
-                {anyReading ? 'These readings are also accepted.' : 'These readings are outside the required answers.'}
-              </span>
-            </div>
-          )}
-          {'step' in first && (
+          <div className="text-sm">{steps.map(formatLabel).join(' · ')}</div>
+          {!first.entryPartOfSpeech && <div className="text-xs text-gray-500">Text input</div>}
+          <MorphologyReadings item={first} steps={steps} />
+          {'step' in first && !first.entryPartOfSpeech && (
             <details className="text-sm">
-              <summary>{anyReading ? 'Accepted spellings by step' : 'Example entries by step'}</summary>
-              <p>
-                {anyReading
-                  ? 'Enter one spelling per step and follow the same reading.'
-                  : slots.length === 1
-                    ? 'Follow any one of the readings shown above. One possible sequence is shown below.'
-                    : 'Enter each reading in the same position at every step. Separate entries with semicolons.'}
-              </p>
+              <summary>{anyReading ? 'Accepted spellings by step' : 'Answers by step'}</summary>
               {group.map(
                 item =>
                   'step' in item && (

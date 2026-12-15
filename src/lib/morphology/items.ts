@@ -58,6 +58,7 @@ export function createGeneratedFormIdentificationItems(
       dictionary_entry: word.dictionary_entry ?? null,
       selected_form: word.selected_form,
       hasSelectedForm: hasSelectedForm(word),
+      entryPartOfSpeech: dropdownPartOfSpeech(word.part_of_speech, key, format),
       ...readings,
     };
     switch (format) {
@@ -66,7 +67,6 @@ export function createGeneratedFormIdentificationItems(
           {
             ...base,
             id: word.id,
-            entryPartOfSpeech: dropdownPartOfSpeech(word.part_of_speech, key),
             steps,
             correctAnswerDisplay: formatSingleFieldReadings(steps, readings.primaryFormPaths),
             hint: word.definitions?.join('; '),

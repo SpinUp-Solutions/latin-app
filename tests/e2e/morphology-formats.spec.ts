@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { TEST_VERSIONS_COLLECTION, VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
 import { getTestVersionSummaryFields } from '@/src/lib/tests/domain';
 import { examples, formats, morphologyFixture } from '../helpers/morphologyExamples';
@@ -22,11 +22,26 @@ for (const mode of formats) {
     await signIn(page, E2E_USERS.scoreOnly);
     await page.goto('/test/' + E2E_IDS.scoreTest);
     await page.getByRole('button', { name: 'Start Test', exact: true }).click();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
     for (const [index, { expected, spelling }] of samples.entries()) {
       await expect(page.getByText(spelling, { exact: true })).toBeVisible();
-      const parts = Object.values(expected);
       if (mode === 'single-field') {
         const entry = page.getByRole('group', { name: 'Entry 1', exact: true }).nth(index);
+        if (spelling === 'rosā') {
+          // A narrow exercise column on a wide screen must not squeeze four selectors onto one line.
+          const declension = entry.getByRole('combobox', { name: 'Declension' });
+          await declension.press('i');
+          await expect(entry.getByRole('combobox', { name: 'Case' })).toBeDisabled();
+          await expect(entry.getByRole('combobox', { name: 'Gender' })).toBeVisible();
+          await entry.evaluate(el => (el.style.maxWidth = '300px'));
+          for (const select of await entry.getByRole('combobox').all()) {
+            await expect(select).toBeVisible();
+            expect(await select.evaluate(el => el.clientWidth)).toBeGreaterThan(150);
+          }
+          await declension.selectOption('1');
+          await expect(entry.getByRole('combobox', { name: 'Case' })).toBeEnabled();
+          await entry.evaluate(el => el.style.removeProperty('max-width'));
+        }
         for (const [field, part] of Object.entries(expected)) {
           await entry
             .getByRole('combobox', { name: field.replace('_', ' '), exact: false })
@@ -34,8 +49,10 @@ for (const mode of formats) {
         }
         await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
       } else {
-        for (const answer of parts) {
-          await page.getByRole('textbox').nth(index).fill(answer);
+        for (const [field, part] of Object.entries(expected)) {
+          const select = page.getByRole('combobox').nth(index);
+          await expect(select).toHaveAccessibleName(new RegExp(`^${field.replace('_', ' ')}$`, 'i'));
+          await select.selectOption(part === '1st' ? 'first' : part);
           await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
         }
       }
@@ -45,10 +62,10 @@ for (const mode of formats) {
   });
 }
 
-test('two readings survive test resume and can be edited in section review', async ({ page }, testInfo) => {
+async function startRosae(page: Page, mode: 'require-all' | 'single-field') {
   await seedAcceptanceData();
   const noun = examples.find(example => example[0] === 'noun')!;
-  const { word, exercise } = morphologyFixture(noun, 'single-field');
+  const { word, exercise } = morphologyFixture(noun, mode);
   const paradigm = exercise.data.paradigmConfigs['noun-declension']!;
   paradigm.steps = ['case', 'number'];
   paradigm.formSelection!.selectedCellPaths = ['genitive.singular', 'nominative.plural'];
@@ -68,6 +85,42 @@ test('two readings survive test resume and can be edited in section review', asy
   await signIn(page, E2E_USERS.scoreOnly);
   await page.goto('/test/' + E2E_IDS.scoreTest);
   await page.getByRole('button', { name: 'Start Test', exact: true }).click();
+}
+
+test('Require All carries the student’s own dropdown order into the next step and review', async ({ page }) => {
+  await startRosae(page, 'require-all');
+  const fields = page.getByRole('combobox');
+  await expect(fields).toHaveCount(1);
+  await expect(page.getByText(/readings? required|answers? required|semicolons/i)).toHaveCount(0);
+  const check = page.getByRole('button', { name: 'Check', exact: true });
+  await fields.first().selectOption('nominative');
+  await expect(check).toBeEnabled();
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await fields.nth(1).selectOption('genitive');
+  await check.click();
+  await expect(page.getByRole('group', { name: 'Entry 1' })).toContainText('Case: Nominative');
+  await expect(page.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
+  await fields.first().selectOption('plural');
+  await fields.nth(1).selectOption('plural');
+  await expect(page.getByText(/Duplicate entries/)).toHaveCount(0);
+  await check.click();
+  await expect(page.getByRole('status')).toContainText('Answers saved.');
+  await page.reload();
+  await page.getByRole('button', { name: /Continue Test/, exact: true }).click();
+  await page.getByRole('button', { name: 'Review section', exact: true }).click();
+  const review = page.getByTestId('section-answer-review');
+  await expect(review.getByRole('combobox')).toHaveCount(4);
+  const numbers = review.getByRole('group', { name: 'Identify Number' });
+  await expect(numbers.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
+  await numbers.getByRole('combobox').nth(1).selectOption('singular');
+  await submitCurrentTest(page);
+  await expect(page.getByText('2 / 2 points', { exact: true })).toBeVisible();
+});
+
+test('two readings survive test resume and can be edited in section review', async ({ page }, testInfo) => {
+  await startRosae(page, 'single-field');
+  await expect(page.getByText('Add an entry for each answer.')).toBeVisible();
+  await expect(page.getByText(/readings? required/)).toHaveCount(0);
   const fields = page.getByRole('combobox');
   await fields.nth(0).selectOption('genitive');
   await fields.nth(1).selectOption('singular');
@@ -83,6 +136,7 @@ test('two readings survive test resume and can be edited in section review', asy
     .getByTestId('section-answer-review')
     .getByRole('group', { name: 'Identify Case, Number', exact: true });
   const restored = review.getByRole('combobox');
+  await expect(review).toHaveAccessibleDescription('Add an entry for each answer.');
   await expect(restored.nth(0)).toHaveValue('genitive');
   await expect(restored.nth(2)).toHaveValue('nominative');
   await restored.nth(3).selectOption('plural');

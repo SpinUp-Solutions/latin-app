@@ -7,7 +7,8 @@ import { getParadigmsFromFilters } from '@/src/utils/paradigm';
 
 export interface UseAvailableParadigmsReturn {
   isLoading: boolean;
-  isError: boolean;
+  error?: unknown;
+  retry?: () => void;
   availableParadigms: FormParadigm[];
   paradigmWordCounts: Partial<Record<FormParadigm, number>>;
   hasMultipleParadigms: boolean;
@@ -29,12 +30,15 @@ export function useAvailableParadigms(
 
   return useMemo(() => {
     if (wordSource === 'pool') {
-      const paradigms = Object.keys(poolSummary.data?.paradigmSummary || {}) as FormParadigm[];
+      // `data` can belong to the previous pool. Never auto-enable its paradigms on a new selection.
+      const current = poolId && !poolSummary.isError ? poolSummary.currentData : undefined;
+      const paradigms = Object.keys(current?.paradigmSummary ?? {}) as FormParadigm[];
       return {
-        isLoading: poolSummary.isLoading,
-        isError: poolSummary.isError,
+        isLoading: !!poolId && !current && poolSummary.isFetching,
+        error: poolId && poolSummary.isError ? poolSummary.error : undefined,
+        retry: poolSummary.refetch,
         availableParadigms: paradigms,
-        paradigmWordCounts: poolSummary.data?.paradigmSummary ?? {},
+        paradigmWordCounts: current?.paradigmSummary ?? {},
         hasMultipleParadigms: paradigms.length > 1,
         uniqueParadigm: paradigms.length === 1 ? paradigms[0] : undefined,
       };
@@ -42,11 +46,10 @@ export function useAvailableParadigms(
 
     return {
       isLoading: false,
-      isError: false,
       availableParadigms: filtersParadigms ?? [],
       paradigmWordCounts: {},
       hasMultipleParadigms: (filtersParadigms?.length ?? 0) > 1,
       uniqueParadigm: filtersParadigms?.length === 1 ? filtersParadigms[0] : undefined,
     };
-  }, [wordSource, poolSummary, filtersParadigms]);
+  }, [wordSource, poolId, poolSummary, filtersParadigms]);
 }
