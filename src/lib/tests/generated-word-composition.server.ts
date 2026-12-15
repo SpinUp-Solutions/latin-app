@@ -1,3 +1,4 @@
+import type { LoadedExerciseWord } from '@/src/lib/morphology/items';
 import type { Firestore, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { MAX_GENERATED_FILTER_OPERANDS, MAX_GENERATED_WORD_COUNT } from '@/src/config/generatedExerciseLimits';
 import { getReadableVocabularyPool, loadVocabularyPoolWords } from '@/src/lib/vocabulary-pools/archive.server';
@@ -9,13 +10,13 @@ import { parseFormPathFromString } from '@/src/utils/exerciseFormPaths';
 import { TABLE_TYPE_CONFIG, type TableType } from '@/src/utils/schema-helpers';
 import { categorizeMatchingPaths, scanTableForMatchingForms } from '@/src/utils/tableScanner';
 import { stripMacrons } from '@/src/utils/exercises/helpers';
-import { getApplicableStepsForFormPath } from '@/src/utils/exercises/formIdentificationCompatibility';
+import { getApplicableStepsForFormPath } from '@/src/lib/morphology/compatibility';
 import { getExerciseDisplayForm } from '@/src/utils/exercises/formSelection';
-import { prepareGeneratedFormIdentificationWord } from '@/src/utils/exercises/formIdentificationPreparation';
+import { prepareMorphologyAnswerKey } from '@/src/lib/morphology/prepare';
 import { isRejectedBySpecAwarePronounOverlap } from '@/src/utils/generated/pronounParadigmFiltering';
 import { isSelectableMorphologyForm } from '@/src/utils/morphologyForms';
 import type { GeneratedExercisePreviewDiagnostics } from './generated-preview-schema';
-import { isUsableGeneratedTranslationWord, type GeneratedExercise } from './generated-exercises';
+import { createGeneratedExerciseItems, type ResolvedGeneratedItem, isUsableGeneratedTranslationWord, type GeneratedExercise } from './generated-exercises';
 import { GeneratedVocabularySourceError } from './errors';
 
 export const PER_SPEC_SCAN_FLOOR = 400;
@@ -38,6 +39,7 @@ export interface WordQuerySpec {
 
 export interface CollectGeneratedExerciseWordsResult {
   words: ExerciseWordResponse[];
+  items: ResolvedGeneratedItem[];
   diagnostics: GeneratedExercisePreviewDiagnostics[];
   globalScanLimitReached: boolean;
   requestedCount: number | 'all';
@@ -262,7 +264,7 @@ function evaluateCandidate(
   paradigmConfigs: ParadigmConfigs,
   /** Restricts the pick to one surface form, reusing data a form rotation already decoded. */
   rotation?: { form: string; data: Record<string, unknown> }
-): ExerciseWordResponse | null {
+): LoadedExerciseWord | null {
   const data = rotation?.data ?? doc.data();
   if (data._deletionPending) return null;
   // Checked here, not in the query, so pools and filters share one rule and no composite index is needed.
@@ -273,8 +275,8 @@ function evaluateCandidate(
   if (isRejectedBySpecAwarePronounOverlap(word, spec.paradigm, paradigmConfigs)) return null;
   if (exercise.type === 'generated-form-identification') {
     if (getExerciseDisplayForm(word).trim().length === 0) return null;
-    if (!prepareGeneratedFormIdentificationWord(exercise, word)) return null;
-    return word;
+    const key = prepareMorphologyAnswerKey(word, spec.steps ?? []);
+    return key ? { ...word, morphologyKey: key } : null;
   }
   return isUsableGeneratedTranslationWord(exercise, word) ? word : null;
 }
@@ -473,7 +475,7 @@ function createSharedPoolLoader(pool: NonNullable<Awaited<ReturnType<typeof getR
 }
 
 interface AcceptedWord {
-  word: ExerciseWordResponse;
+  word: LoadedExerciseWord;
   doc: QueryDocumentSnapshot;
   spec: WordQuerySpec;
 }
@@ -715,10 +717,11 @@ export async function collectGeneratedExerciseWords(options: {
     exhausted: stream.exhausted,
     scanLimitReached: stream.scanLimitReached,
   }));
-  const words = questions.map(question => question.word);
+  const occurrences = questions.map(question => question.word);
 
   return {
-    words,
+    words: occurrences.map(({ morphologyKey: _key, ...word }) => word),
+    items: createGeneratedExerciseItems(options.exercise, occurrences),
     diagnostics,
     globalScanLimitReached: !unbounded && budget.remaining <= 0 && initialBudget > 0 && combined.length < wordTarget,
     requestedCount,

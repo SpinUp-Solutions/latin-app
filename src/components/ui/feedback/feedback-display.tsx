@@ -15,6 +15,7 @@ interface FeedbackDisplayProps {
   explanation?: FeedbackBody;
   showExplanation?: boolean;
   onContinue?: () => void;
+  focusAction?: boolean;
   allowContinueOnIncorrect?: boolean;
   onStartOver?: () => void;
 }
@@ -36,6 +37,7 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
   explanation,
   showExplanation = false,
   onContinue,
+  focusAction,
   allowContinueOnIncorrect = false,
   onStartOver,
 }) => {
@@ -132,6 +134,7 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
 
       {(isCorrect || allowContinueOnIncorrect) && onContinue && (
         <button
+          autoFocus={focusAction}
           onClick={onContinue}
           className={`mt-3 w-full flex items-center justify-center gap-2 px-4 py-2.5 text-white font-medium rounded-lg transition-colors ${
             isCorrect ? 'bg-green-600 hover:bg-green-700' : 'bg-roman-red hover:bg-red-700'
@@ -145,6 +148,7 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
         <div className="mt-3 space-y-2">
           <p className="text-sm text-gray-600 text-center">Too many mistakes on this question.</p>
           <button
+            autoFocus={focusAction}
             onClick={onStartOver}
             className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-roman-red hover:bg-red-700 text-white font-medium rounded-lg transition-colors">
             <RotateCcw className="h-4 w-4" />

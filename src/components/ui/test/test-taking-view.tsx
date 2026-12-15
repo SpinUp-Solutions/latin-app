@@ -98,7 +98,7 @@ export function TestTakingView({
             </>
           }>
           {page ? (
-            <div inert={navigationPending || undefined}>
+            <div data-answer-section inert={navigationPending || undefined}>
               <PageTemplate
                 key={page.id}
                 page={page}

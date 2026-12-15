@@ -539,6 +539,56 @@ describe('submitted test review snapshot', () => {
     ]);
   });
 
+  it.each([
+    ['genitive', 'plural', 'singular', 5],
+    ['nominative', 'plural', 'plural', 10],
+    ['dative', 'singular', 'singular', 10],
+  ] as const)('shows the number accepted after %s for rosae', (nounCase, number, expected, awardedPoints) => {
+    const exercise = generatedFormIdentificationExercise();
+    const word = {
+      ...stepFormItem,
+      word: 'rosa',
+      root_word: 'rosa',
+      selected_form: 'rosae',
+      primaryFormPaths: [
+        { case: 'genitive', number: 'singular' },
+        { case: 'nominative', number: 'plural' },
+      ],
+      optionalFormPaths: [{ case: 'dative', number: 'singular' }],
+    };
+    const items = [
+      {
+        ...word,
+        id: 'case',
+        step: 'case',
+        correctAnswer: 'genitive OR nominative',
+        acceptedAnswers: ['genitive', 'nominative', 'dative'],
+      },
+      {
+        ...word,
+        id: 'number',
+        step: 'number',
+        correctAnswer: 'singular OR plural',
+        acceptedAnswers: ['singular', 'plural'],
+      },
+    ];
+    const review = buildReview([{ items: [exercise] }], {
+      resolvedExercises: { [exercise.id]: { items } },
+      answers: { [exercise.id]: { type: exercise.type, answers: { case: nounCase, number } } },
+      exerciseResults: { [exercise.id]: { awardedPoints, maxPoints: 10 } },
+    });
+    const result = exerciseItem(review, 'generated-form-identification');
+    if (result.type !== 'generated-form-identification') throw new Error('Expected morphology review');
+    expect(result.itemResults.answers[1].correct).toBe(number === expected);
+    expect(result.answerKey.items[1]).toMatchObject({
+      correctAnswer: expected,
+      acceptedAnswers: expect.arrayContaining([expected]),
+    });
+    expect(result.answerKey.items[1]).not.toMatchObject({
+      acceptedAnswers: expect.arrayContaining([expected === 'plural' ? 'singular' : 'plural']),
+    });
+  });
+
   it('captures partial-credit points for single-field generated-form-identification answers', () => {
     const review = buildReview([{ items: [generatedFormIdentificationExercise('single-field')] }], {
       resolvedExercises: {

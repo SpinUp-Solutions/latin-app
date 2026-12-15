@@ -20,9 +20,17 @@ import { formatLabel } from '@/src/utils/label-formatter';
 import { ClipboardList } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { cn } from '@/src/lib/utils';
+import { openMorphologyAnswer, stepContext, type StepContext } from '@/src/lib/morphology/entries';
+import {
+  morphologyResponseFormat,
+  typedAnswerHint,
+  type MorphologyResponseFormat,
+} from '@/src/lib/morphology/response-format';
+import { MorphologyEntryField } from '@/src/components/ui/exercises/morphology-entry-field';
 
 const generatedPromptSchema = z.object({
   id: z.string().optional(),
+  wordId: z.string().optional(),
   text: z.string().optional(),
   selected_form: z.string().optional(),
   // Generated items store null when the vocabulary word has no dictionary entry.
@@ -31,7 +39,8 @@ const generatedPromptSchema = z.object({
   hasSelectedForm: z.boolean().optional(),
   step: z.string().optional(),
   steps: z.array(z.string()).optional(),
-  expectedAnswerCount: z.number().optional(),
+  // Validated when opening the answer; older or unrecognised prompts keep the text field.
+  entryPartOfSpeech: z.unknown().optional(),
 });
 const Rich = ({ text }: { text?: string }) => (text ? <SimpleRichDisplay content={text} /> : null);
 const patchArray = <T,>(values: T[], index: number, value: T, empty: T): T[] =>
@@ -69,6 +78,57 @@ function AnswerField({
           onChange={event => onChange(event.target.value)}
         />
       )}
+      {!value.trim() && <p className="text-xs text-amber-800">Unanswered</p>}
+    </div>
+  );
+}
+
+/** Keep unsaved blank rows locally. Only an external change (e.g. resume) reopens the editor. */
+function MorphologyAnswerField({
+  item,
+  value,
+  format,
+  context,
+  onChange,
+}: {
+  item: z.infer<typeof generatedPromptSchema>;
+  value: string;
+  format: MorphologyResponseFormat;
+  context: StepContext;
+  onChange: (value: string) => void;
+}) {
+  const [draft, setDraft] = React.useState(() => openMorphologyAnswer(item, value, format));
+  if (value !== draft.answer) {
+    setDraft(openMorphologyAnswer(item, value, format));
+    return null;
+  }
+  if (!draft.field) {
+    const fields = format === 'single-field' && item.steps ? item.steps : [item.step ?? ''];
+    const hint = typedAnswerHint(format);
+    return (
+      <>
+        <AnswerField
+          label={`Identify ${fields.map(formatLabel).join(', ')}`}
+          value={value}
+          onChange={answer => {
+            setDraft({ answer });
+            onChange(answer);
+          }}
+        />
+        {hint && <p className="text-xs text-roman-stone">{hint}</p>}
+      </>
+    );
+  }
+  return (
+    <div className="space-y-2.5">
+      <MorphologyEntryField
+        field={draft.field}
+        context={context}
+        onChange={next => {
+          setDraft(next);
+          if (next.answer !== value) onChange(next.answer);
+        }}
+      />
       {!value.trim() && <p className="text-xs text-amber-800">Unanswered</p>}
     </div>
   );
@@ -146,30 +206,27 @@ function ExerciseAnswers({
     }
     case 'generated-form-identification': {
       const values = answer?.type === 'generated-form-identification' ? answer.answers : {};
+      const prompts = resolved.map(raw => generatedPromptSchema.parse(raw));
+      const format = morphologyResponseFormat(exercise.data);
       return (
         <>
-          {resolved.map(raw => {
-            const item = generatedPromptSchema.parse(raw);
+          {prompts.map((item, index) => {
             const id = item.id!;
+            const change = (value: string) =>
+              onChange({ type: 'generated-form-identification', answers: { ...values, [id]: value } });
             return (
               <div key={id} className="space-y-2">
                 <Rich text={item.hasSelectedForm ? item.selected_form : item.dictionary_entry || item.selected_form} />
                 {exercise.data.showDictionaryEntry && item.hasSelectedForm && (
                   <Rich text={item.dictionary_entry || item.root_word} />
                 )}
-                <AnswerField
-                  label={`Identify ${item.steps && exercise.data.mode === 'single-field' ? item.steps.map(formatLabel).join(', ') : formatLabel(item.step ?? '')}`}
+                <MorphologyAnswerField
+                  item={item}
+                  format={format}
+                  context={stepContext(prompts, index, values)}
                   value={values[id] ?? ''}
-                  onChange={value =>
-                    onChange({ type: 'generated-form-identification', answers: { ...values, [id]: value } })
-                  }
+                  onChange={change}
                 />
-                <p className="text-xs text-roman-stone">
-                  {exercise.data.mode === 'single-field' ? 'Separate fields with commas. ' : ''}
-                  {(item.expectedAnswerCount ?? 1) > 1
-                    ? `Enter ${item.expectedAnswerCount} answers separated by semicolons.`
-                    : ''}
-                </p>
               </div>
             );
           })}
@@ -427,7 +484,7 @@ export function SectionAnswerReview({
 }) {
   const page = delivery.pages[0];
   return (
-    <div className="space-y-7" data-testid="section-answer-review">
+    <div className="space-y-7" data-answer-section data-testid="section-answer-review">
       <Rich text={page.title} />
       {page.audioPath && <AudioPlayButton audioPath={page.audioPath} showLabel />}
       {page.items.map(item => {

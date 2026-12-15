@@ -8,9 +8,17 @@ interface ExerciseInputProps {
   onSubmit: () => void;
   placeholder: string;
   disabled?: boolean;
+  submitOnEnter?: boolean;
 }
 
-const ExerciseInput: React.FC<ExerciseInputProps> = ({ value, onChange, onSubmit, placeholder, disabled }) => {
+const ExerciseInput: React.FC<ExerciseInputProps> = ({
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  disabled,
+  submitOnEnter = true,
+}) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const wasDisabledRef = useRef(false);
 
@@ -23,7 +31,7 @@ const ExerciseInput: React.FC<ExerciseInputProps> = ({ value, onChange, onSubmit
   }, [disabled]);
 
   const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !disabled && value.trim().length > 0) {
+    if (submitOnEnter && e.key === 'Enter' && !disabled && value.trim().length > 0) {
       onSubmit();
     }
   };

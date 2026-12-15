@@ -6,6 +6,7 @@ interface GeneratedPoolSourceFieldsProps {
   poolId: string | null | undefined;
   count: number | 'all';
   questionCountId: string;
+  countLabel?: string;
   onPoolChange: (poolId: string | null) => void;
   onCountChange: (count: number | 'all') => void;
   /** Extra pool settings rendered below the question count. */
@@ -16,6 +17,7 @@ export const GeneratedPoolSourceFields: React.FC<GeneratedPoolSourceFieldsProps>
   poolId,
   count,
   questionCountId,
+  countLabel,
   onPoolChange,
   onCountChange,
   children,
@@ -28,7 +30,7 @@ export const GeneratedPoolSourceFields: React.FC<GeneratedPoolSourceFieldsProps>
         onPoolSelect={nextPoolId => onPoolChange(nextPoolId || null)}
       />
 
-      <GeneratedQuestionCountField id={questionCountId} count={count} onChange={onCountChange} />
+      <GeneratedQuestionCountField id={questionCountId} label={countLabel} count={count} onChange={onCountChange} />
       {children}
     </div>
   );

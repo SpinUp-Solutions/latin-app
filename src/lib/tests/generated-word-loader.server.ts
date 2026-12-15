@@ -1,12 +1,12 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
-import { PARADIGM_POS_GROUP, PARADIGM_TABLE_TYPE } from '@/src/config/paradigmDefinitions';
+import { PARADIGMS } from '@/src/config/paradigmDefinitions';
 import type { GeneratorFilters } from '@/src/types/exercises/base';
 import type { FormParadigm, ParadigmConfigs } from '@/src/types/exercises/paradigm';
 import { deriveTableTypeFromPOS } from '@/src/utils/generated/tableType';
 import { getAppliedUniqueWordCount } from '@/src/utils/exercises/generatorConfigDefaults';
 import {
-  buildLegacyParadigmConfigs,
+  effectiveParadigmConfigs,
   buildLegacyPosConfigs,
   normalizeCollection,
 } from '@/src/utils/exercises/legacyExerciseCompat';
@@ -24,16 +24,7 @@ function requireGeneratedVocabularyCollection(collection?: string): string {
   throw new GeneratedVocabularySourceError('Generated exercises must use the configured vocabulary collection');
 }
 
-const getParadigmConfigs = (
-  exercise: Extract<GeneratedExercise, { type: 'generated-form-identification' }>
-): ParadigmConfigs => {
-  const config = exercise.data.generatorConfig;
-  return Object.keys(exercise.data.paradigmConfigs || {}).length
-    ? exercise.data.paradigmConfigs
-    : buildLegacyParadigmConfigs(config as Parameters<typeof buildLegacyParadigmConfigs>[0]);
-};
-
-const getQuerySpecs = (exercise: GeneratedExercise): WordQuerySpec[] => {
+const getQuerySpecs = (exercise: GeneratedExercise, paradigmConfigs: ParadigmConfigs): WordQuerySpec[] => {
   if (exercise.type === 'generated-translation') {
     const config = exercise.data.generatorConfig;
     const posConfigs = Object.keys(exercise.data.posConfigs || {}).length
@@ -50,10 +41,11 @@ const getQuerySpecs = (exercise: GeneratedExercise): WordQuerySpec[] => {
       }));
   }
 
-  const paradigmConfigs = getParadigmConfigs(exercise);
-
   return Object.entries(paradigmConfigs)
-    .filter((entry): entry is [FormParadigm, NonNullable<(typeof entry)[1]>] => entry[1]?.enabled === true)
+    .filter(
+      (entry): entry is [FormParadigm, NonNullable<(typeof entry)[1]>] =>
+        entry[1]?.enabled === true && Object.hasOwn(PARADIGMS, entry[0])
+    )
     .map(([paradigm, value]) => {
       const filters: Omit<GeneratorFilters, 'partOfSpeech'> = { ...value.filters };
       if (paradigm === 'pronoun-personal') {
@@ -65,10 +57,10 @@ const getQuerySpecs = (exercise: GeneratedExercise): WordQuerySpec[] => {
       return {
         id: paradigm,
         paradigm,
-        partOfSpeech: PARADIGM_POS_GROUP[paradigm],
+        partOfSpeech: PARADIGMS[paradigm].pos,
         filters,
         formSelection: value.formSelection,
-        tableType: PARADIGM_TABLE_TYPE[paradigm],
+        tableType: PARADIGMS[paradigm].tableType,
         steps: value.steps,
       };
     });
@@ -91,16 +83,20 @@ export async function collectWordsForGeneratedExerciseRequest(
     );
   }
   const poolId = config.wordSource === 'pool' ? config.poolId : null;
+  const paradigmConfigs =
+    exercise.type === 'generated-form-identification'
+      ? effectiveParadigmConfigs(exercise.data.paradigmConfigs, config)
+      : {};
   return collectGeneratedExerciseWords({
     db,
     collection,
-    specs: getQuerySpecs(exercise),
+    specs: getQuerySpecs(exercise, paradigmConfigs),
     count: config.count || 'all',
     exercise,
     poolId,
     uniqueWordCount: exercise.type === 'generated-form-identification' ? getAppliedUniqueWordCount(config) : null,
     rng: options?.rng,
-    paradigmConfigs: exercise.type === 'generated-form-identification' ? getParadigmConfigs(exercise) : {},
+    paradigmConfigs,
   });
 }
 

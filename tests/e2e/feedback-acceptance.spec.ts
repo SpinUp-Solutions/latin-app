@@ -112,13 +112,29 @@ test.describe('Integrated feedback acceptance', () => {
     await signIn(admin, E2E_USERS.admin, '/admin');
     await admin.goto('/admin/feedback');
     await expect(admin.getByRole('heading', { name: 'Feedback', exact: true })).toBeVisible();
-    await admin.getByText('My lesson draft survives closing.').click();
+    // These routes compile on first use in the dev server. Check the actual
+    // responses before starting the UI assertions for the returned data.
+    const reportUrl = `**/api/admin/feedback/${lessonReport?.id}`;
+    const [detail] = await Promise.all([
+      admin.waitForResponse(reportUrl, { timeout: 30_000 }),
+      admin.getByText('My lesson draft survives closing.').click(),
+    ]);
+    expect(detail.status()).toBe(200);
     await expect(admin.getByText('Opening page')).toBeVisible();
     await expect(admin.getByRole('link', { name: 'Preview lesson' })).toBeVisible();
     await admin.getByLabel('Private note').fill('Investigating the lesson page.');
-    await admin.getByRole('button', { name: 'Add note' }).click();
+    const [note] = await Promise.all([
+      admin.waitForResponse(reportUrl + '/notes', { timeout: 30_000 }),
+      admin.getByRole('button', { name: 'Add note' }).click(),
+    ]);
+    expect(note.ok()).toBe(true);
     await expect(admin.getByText('Investigating the lesson page.')).toBeVisible();
-    await admin.getByRole('button', { name: 'Mark resolved' }).click();
+    const [resolved] = await Promise.all([
+      admin.waitForResponse(reportUrl + '/state', { timeout: 30_000 }),
+      admin.getByRole('button', { name: 'Mark resolved' }).click(),
+    ]);
+    expect(resolved.status()).toBe(200);
+    expect((await resolved.json()).feedback.status).toBe('resolved');
     await expect(admin.getByRole('button', { name: 'Reopen' })).toBeVisible();
     await admin.getByRole('button', { name: 'Archive', exact: true }).click();
     await expect(admin.getByRole('button', { name: 'Unarchive' })).toBeVisible();

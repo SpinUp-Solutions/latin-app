@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { dashboardCard, recordFillAnswerAndReview, signIn, submitCurrentTest } from './fixtures/journeys';
+import {
+  answerSaveStatus,
+  dashboardCard,
+  recordFillAnswerAndReview,
+  signIn,
+  submitCurrentTest,
+} from './fixtures/journeys';
 import { E2E_IDS, E2E_USERS, getE2EAdmin, parentMockId, seedAcceptanceData } from './fixtures/seed';
 
 test.describe('Assessment acceptance', () => {
@@ -167,15 +173,15 @@ test.describe('Assessment acceptance', () => {
       await page.getByRole('button', { name: mock ? 'Start Mock Test' : 'Start Test', exact: true }).click();
       await page.getByPlaceholder(/Type your answer/).fill('love');
       await page.getByRole('button', { name: 'Check', exact: true }).click();
-      await expect(page.getByRole('status')).toContainText('Answers saved.');
+      await expect(answerSaveStatus(page)).toContainText('Answers saved.');
 
       const savedSelection = page.waitForResponse(
         response => response.url().endsWith('/answers') && Boolean(response.request().postDataJSON()?.answers?.choice)
       );
       await page.getByRole('button', { name: /amo/ }).click();
-      await expect(page.getByRole('status')).not.toContainText('Answers saved.');
+      await expect(answerSaveStatus(page)).not.toContainText('Answers saved.');
       expect((await (await savedSelection).json()).attempt.answers.choice.selectedOptionIds).toEqual(['a']);
-      await expect(page.getByRole('status')).toContainText('Answers saved.');
+      await expect(answerSaveStatus(page)).toContainText('Answers saved.');
       await expect(page.getByRole('heading', { name: 'Review section', exact: true })).toHaveCount(0);
       await page.reload();
       await page.getByRole('button', { name: mock ? 'Continue Mock Test' : 'Continue Test', exact: true }).click();
@@ -185,7 +191,7 @@ test.describe('Assessment acceptance', () => {
       await page.keyboard.press('Space');
       await expect(page.getByRole('button', { name: /video/ })).toHaveAttribute('aria-pressed', 'true');
       await page.getByRole('button', { name: 'Submit Answer', exact: true }).click();
-      await expect(page.getByRole('status')).toContainText('Answers saved.');
+      await expect(answerSaveStatus(page)).toContainText('Answers saved.');
       await expect(page.getByRole('heading', { name: 'Review section', exact: true })).toHaveCount(0);
       await expect(page.getByTestId('test-taking-view')).toBeVisible();
       await page.reload();
@@ -252,8 +258,12 @@ test.describe('Assessment acceptance', () => {
       await dashboardCard(page, mock ? 'Required-pass practice' : 'Score-only checkpoint')
         .getByRole('button', { name: mock ? 'Start Mock Test' : 'Start Test' })
         .click();
+      // Both the dashboard card and the expectations screen have a Start button.
+      await page.waitForURL(url => url.pathname === `/test/${mock ? E2E_IDS.nudgeMock : E2E_IDS.scoreTest}`);
+      const startButton = page.getByRole('button', { name: mock ? 'Start Mock Test' : 'Start Test', exact: true });
+      await expect(startButton).toBeEnabled();
       const startResponse = page.waitForResponse(response => response.url().endsWith('/api/test-attempts/start'));
-      await page.getByRole('button', { name: mock ? 'Start Mock Test' : 'Start Test', exact: true }).click();
+      await startButton.click();
       const start = await startResponse;
       const first = (await start.json()).attempt;
       expect(JSON.stringify(first)).not.toContain('future-prompt');
@@ -261,7 +271,7 @@ test.describe('Assessment acceptance', () => {
       const authorization = start.request().headers()['authorization'];
       await recordFillAnswerAndReview(page, 'love');
       await page.getByRole('textbox').fill('edited answer');
-      await expect(page.getByRole('status')).toContainText('Answers saved.');
+      await expect(answerSaveStatus(page)).toContainText('Answers saved.');
       await page.getByRole('button', { name: 'Return to section' }).click();
       await expect(page.getByRole('textbox', { name: /Type your answer/ })).toHaveValue('edited answer');
       await expect(page.getByRole('button', { name: 'Review section' })).toBeVisible();

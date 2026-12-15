@@ -513,10 +513,11 @@ describe('fail-closed resolved generated-item projections', () => {
     expect(serialized).not.toContain('acceptedAnswers');
     expect(serialized).not.toContain('correctAnswer');
     expect(serialized).not.toContain('FormPaths');
+    expect(serialized).not.toContain('expectedAnswerCount');
     return sanitizeTestDeliveryState(state).resolvedExercises.exercise.items as Array<Record<string, unknown>>;
   };
 
-  it('step-by-step items expose exactly one expected answer and no keys', () => {
+  it('step-by-step items expose the question without the key or count', () => {
     const [projected] = sanitizeResolved([
       {
         id: 'word-person',
@@ -539,7 +540,6 @@ describe('fail-closed resolved generated-item projections', () => {
     expect(Object.keys(projected).sort()).toEqual(
       [
         'dictionary_entry',
-        'expectedAnswerCount',
         'hasSelectedForm',
         'id',
         'root_word',
@@ -549,10 +549,10 @@ describe('fail-closed resolved generated-item projections', () => {
         'wordId',
       ].sort()
     );
-    expect(projected).toMatchObject({ dictionary_entry: null, expectedAnswerCount: 1, step: 'person' });
+    expect(projected).toMatchObject({ dictionary_entry: null, step: 'person' });
   });
 
-  it('single-field items expose steps and the expected path count only', () => {
+  it('single-field items expose steps but not the expected path count', () => {
     const [projected] = sanitizeResolved([
       {
         id: 'word',
@@ -577,7 +577,6 @@ describe('fail-closed resolved generated-item projections', () => {
     expect(Object.keys(projected).sort()).toEqual(
       [
         'dictionary_entry',
-        'expectedAnswerCount',
         'hasSelectedForm',
         'id',
         'root_word',
@@ -587,10 +586,10 @@ describe('fail-closed resolved generated-item projections', () => {
         'wordId',
       ].sort()
     );
-    expect(projected).toMatchObject({ expectedAnswerCount: 2, steps: ['person', 'number'] });
+    expect(projected).toMatchObject({ steps: ['person', 'number'] });
   });
 
-  it('multi-answer items expose step position and authored answer count only', () => {
+  it('multi-answer items expose step position without the answer count', () => {
     const [projected] = sanitizeResolved([
       {
         id: 'word-number',
@@ -616,7 +615,6 @@ describe('fail-closed resolved generated-item projections', () => {
     expect(Object.keys(projected).sort()).toEqual(
       [
         'dictionary_entry',
-        'expectedAnswerCount',
         'hasSelectedForm',
         'id',
         'root_word',
@@ -629,7 +627,7 @@ describe('fail-closed resolved generated-item projections', () => {
         'wordId',
       ].sort()
     );
-    expect(projected).toMatchObject({ expectedAnswerCount: 3, stepIndex: 1, totalSteps: 2 });
+    expect(projected).toMatchObject({ stepIndex: 1, totalSteps: 2 });
   });
 
   it('translation items expose only the prompt and normalization policy', () => {

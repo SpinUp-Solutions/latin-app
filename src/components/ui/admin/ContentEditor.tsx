@@ -25,7 +25,7 @@ import { TranslationGradingEditor } from './content-editor/TranslationGradingEdi
 import { ListeningPassageEditor } from './content-editor/ListeningPassageEditor';
 
 import { getEditorTitle } from '@/src/utils/editorRegistry';
-import { getGeneratedFormIdentificationConfigurationMessages } from '@/src/utils/exercises/formIdentificationConfiguration';
+import { getGeneratedFormIdentificationConfigurationMessages } from '@/src/lib/morphology/configuration';
 
 export const ContentEditor: React.FC = () => {
   const dispatch = useAppDispatch();

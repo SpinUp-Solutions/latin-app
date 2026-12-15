@@ -1,11 +1,11 @@
 import type { FormParadigm } from '@/src/types/exercises/paradigm';
-import type { PartOfSpeech, PronounType, PronounPerson } from '@/shared/types/vocabulary/schemas/enums';
+import type { PartOfSpeech } from '@/shared/types/vocabulary/schemas/enums';
 import type { GeneratorFilters } from '@/src/types/exercises/base';
 
 export function deriveParadigm(
   partOfSpeech: PartOfSpeech,
-  pronounType?: PronounType | null,
-  person?: PronounPerson | null
+  pronounType?: string | null,
+  person?: string | null
 ): FormParadigm | undefined {
   switch (partOfSpeech) {
     case 'verb':
@@ -49,18 +49,4 @@ export function getParadigmsFromFilters(filters: GeneratorFilters): FormParadigm
 
   const paradigm = deriveParadigm(pos as PartOfSpeech, null, null);
   return paradigm ? [paradigm] : [];
-}
-
-export function getParadigmPOS(paradigm: FormParadigm): PartOfSpeech {
-  switch (paradigm) {
-    case 'verb-conjugation':
-      return 'verb';
-    case 'noun-declension':
-      return 'noun';
-    case 'adjective-declension':
-      return 'adjective';
-    case 'pronoun-personal':
-    case 'pronoun-gendered':
-      return 'pronoun';
-  }
 }

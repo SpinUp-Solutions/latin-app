@@ -56,7 +56,7 @@ import { VocabularyPoolSelector } from './vocabulary-pools/VocabularyPoolSelecto
 import {
   formatFormIdentificationConfigurationIssue,
   getGeneratedFormIdentificationConfigurationIssues,
-} from '@/src/utils/exercises/formIdentificationConfiguration';
+} from '@/src/lib/morphology/configuration';
 import { formatApiValidationIssues, getApiErrorMessage } from '@/src/store/api/baseQuery';
 
 interface TestVersionEditorProps {

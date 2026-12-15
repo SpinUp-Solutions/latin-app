@@ -30,7 +30,7 @@ const VERB_CELLS = [
   'plural.third',
 ] as const;
 const VERB_PATHS = VERB_CELLS.map(cell => `indicative.active.present.${cell}`);
-const NOUN_CELLS = ['singular.nominative', 'singular.accusative', 'plural.nominative', 'plural.accusative'] as const;
+const NOUN_CELLS = ['nominative.singular', 'accusative.singular', 'nominative.plural', 'accusative.plural'] as const;
 
 const verbDoc = (id: string, forms: Array<string | null>, extras: Record<string, unknown> = {}): FakeDocument => {
   const present: Record<string, Record<string, string[]>> = { singular: {}, plural: {} };
@@ -59,10 +59,10 @@ const verbWithFormCount = (id: string, formCount: number) =>
   );
 
 const nounDoc = (id: string): FakeDocument => {
-  const table: Record<string, Record<string, string[]>> = { singular: {}, plural: {} };
+  const table: Record<string, Record<string, string[]>> = { nominative: {}, accusative: {} };
   NOUN_CELLS.forEach((cell, index) => {
-    const [number, grammaticalCase] = cell.split('.');
-    table[number][grammaticalCase] = [`${id}-f${index}`];
+    const [grammaticalCase, number] = cell.split('.');
+    table[grammaticalCase][number] = [`${id}-f${index}`];
   });
   return { id, data: { word: id, part_of_speech: 'noun', declension: '1', declension_table: table } };
 };

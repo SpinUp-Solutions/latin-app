@@ -7,10 +7,10 @@ const mockFile = jest.fn(() => ({
   save: jest.fn(async () => undefined),
 }));
 jest.mock('@/src/services/firebase-admin', () => ({
+  adminAuth: { verifyIdToken: async () => ({ uid: 'student-1' }) },
   adminDb: {},
   adminStorage: { bucket: () => ({ file: mockFile, name: 'demo-latin-app.appspot.com' }) },
 }));
-jest.mock('firebase-admin', () => ({ auth: () => ({ verifyIdToken: async () => ({ uid: 'student-1' }) }) }));
 jest.mock('@/src/lib/verifyAdminAccess', () => ({ verifyAdminAccess: async () => ({ uid: 'admin-1' }) }));
 jest.mock('@/src/lib/vocabulary-pools/sync-lock.server', () => ({
   runVocabularyContentStorageMutation: (_db: unknown, work: () => Promise<unknown>) => work(),

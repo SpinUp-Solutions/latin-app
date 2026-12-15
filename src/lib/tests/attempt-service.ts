@@ -64,8 +64,8 @@ import type { TranslationGradingRequest } from '@/shared/openai/types';
 import { TEST_VERSION_SUMMARY_FIELDS, selectLeastUsedTestVersion, validateTestAssignmentGraph } from './domain';
 import { TestServiceError } from './errors';
 import { estimateFirestoreDocumentBytes } from './firestore-size';
-import type { GeneratedWordLoader } from './generated-exercises';
-import { createFirestoreGeneratedWordLoader } from './generated-word-loader.server';
+import { resolveGeneratedExerciseItems, type GeneratedItemLoader, type GeneratedWordLoader } from './generated-exercises';
+import { collectWordsForGeneratedExerciseRequest } from './generated-word-loader.server';
 import { createFirestoreVocabularyPoolLoader, type VocabularyPoolLoader } from './vocabulary-pool-loader.server';
 import {
   assertVersionReadyForStudentVisibility,
@@ -311,7 +311,7 @@ export interface TestAttemptServiceOptions {
 
 export class TestAttemptService {
   private readonly random: () => number;
-  private readonly loadGeneratedWords: GeneratedWordLoader;
+  private readonly loadGeneratedItems: GeneratedItemLoader;
   private readonly loadVocabularyPool: VocabularyPoolLoader;
   private readonly maxAttemptDocumentBytes: number;
   private readonly maxReviewDocumentBytes?: number;
@@ -323,7 +323,10 @@ export class TestAttemptService {
     options: TestAttemptServiceOptions = {}
   ) {
     this.random = options.random ?? Math.random;
-    this.loadGeneratedWords = options.loadGeneratedWords ?? createFirestoreGeneratedWordLoader(db);
+    const { loadGeneratedWords } = options;
+    this.loadGeneratedItems = loadGeneratedWords
+      ? exercise => resolveGeneratedExerciseItems(exercise, loadGeneratedWords)
+      : async exercise => (await collectWordsForGeneratedExerciseRequest(db, exercise)).items;
     this.loadVocabularyPool = options.loadVocabularyPool ?? createFirestoreVocabularyPoolLoader(db);
     this.maxAttemptDocumentBytes = options.maxAttemptDocumentBytes ?? MAX_TEST_ATTEMPT_DOCUMENT_BYTES;
     this.maxReviewDocumentBytes = options.maxReviewDocumentBytes;
@@ -664,7 +667,7 @@ export class TestAttemptService {
       assertVersionReadyForStudentVisibility(version);
       let deliveryState: FrozenTestDeliveryState;
       try {
-        deliveryState = await createFrozenTestDeliveryState(version, this.loadGeneratedWords, this.loadVocabularyPool);
+        deliveryState = await createFrozenTestDeliveryState(version, this.loadGeneratedItems, this.loadVocabularyPool);
       } catch (error) {
         throw configurationError(
           `Could not resolve frozen delivery for ${origin.kind}:${originId(origin)} version ${version.id}`,

@@ -4,7 +4,7 @@ import { validatePageDocumentIds } from '@/src/utils/lessonProgress';
 import {
   formatFormIdentificationConfigurationIssue,
   getGeneratedFormIdentificationConfigurationIssues,
-} from '@/src/utils/exercises/formIdentificationConfiguration';
+} from '@/src/lib/morphology/configuration';
 
 export const nonEmptyIdSchema = z.string().trim().min(1);
 export const firestoreDocumentIdSchema = nonEmptyIdSchema.refine(
@@ -85,7 +85,7 @@ function addFormIdentificationConfigurationIssues(
     context.addIssue({
       code: 'custom',
       message: formatFormIdentificationConfigurationIssue(issue),
-      path: ['pages', issue.pageIndex, 'items', issue.itemIndex, 'data', 'paradigmConfigs', 'verb-conjugation'],
+      path: ['pages', issue.pageIndex, 'items', issue.itemIndex, 'data', 'paradigmConfigs', issue.paradigm],
     });
   }
 }

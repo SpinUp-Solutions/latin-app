@@ -1,5 +1,6 @@
 'use client';
 
+import { morphologyResponseFormat, typedAnswerHint } from '@/src/lib/morphology/response-format';
 import React, { useState } from 'react';
 import { GeneratedFormIdentificationExercise } from '@/src/types/exercises/generated-form-identification';
 import { useExerciseFeedback } from '@/src/hooks/useExerciseFeedback';
@@ -13,18 +14,12 @@ import { type GeneratedExerciseQuerySource } from '@/src/store/api/generatedExer
 import { Card, CardContent } from '../card';
 import { ExerciseMessageCard } from './exercise-status-card';
 import { GeneratedExerciseItems } from './generated-exercise-items';
-import type {
-  FormIdentificationItem,
-  SingleFieldFormIdentificationItem,
-  MultiAnswerFormIdentificationItem,
-} from '@/src/types/exercises/schemas/form-identification';
 import {
   validateGeneratedFormIdentificationExercise,
   validateSingleFieldFormIdentificationExercise,
   validateMultiAnswerStep,
-  validatePartialMultiAnswerPaths,
-} from '@/src/utils/exercises/generatedFormIdentificationExercise';
-import { normalizeAnswer } from '@/src/utils/exercises/helpers';
+} from '@/src/lib/morphology/scoring';
+import { stepCorrection } from '@/src/lib/morphology/review-display';
 import { formatLabel } from '@/src/utils/label-formatter';
 import type {
   ExerciseAnswer,
@@ -37,6 +32,9 @@ import { narrowFormIdentificationItem, type ResolvedFormIdentificationItem } fro
 import { gradeExercisePercentage } from '@/src/lib/tests/grading';
 import { MISSED_ANSWER_PROGRESSION_DELAY } from '@/src/utils/feedbackDefaults';
 import { revealsHintOrAnswer } from '@/src/utils/feedbackVisibility';
+import { openMorphologyAnswer, stepContext, type MorphologyDraft } from '@/src/lib/morphology/entries';
+import { MorphologyEntryField } from './morphology-entry-field';
+import { MorphologyReadings } from './morphology-readings';
 
 interface Props {
   exercise: GeneratedFormIdentificationExercise;
@@ -48,13 +46,6 @@ interface Props {
   resolvedItems?: ResolvedFormIdentificationItem[];
   generatedExerciseSource?: GeneratedExerciseQuerySource;
 }
-
-const getExpectedAnswerCount = (item: ResolvedFormIdentificationItem) => {
-  const paths = (item as { primaryFormPaths?: unknown[] }).primaryFormPaths;
-  const explicit = (item as { expectedAnswerCount?: unknown }).expectedAnswerCount;
-  if (Array.isArray(paths)) return paths.length;
-  return typeof explicit === 'number' && explicit > 0 ? explicit : 1;
-};
 
 const GeneratedFormIdentificationExerciseComponent: React.FC<Props> = props => (
   <GeneratedExerciseItems
@@ -78,26 +69,12 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   const mode = runtimeMode ?? 'practice';
   const queueEnabled = mode === 'practice' && (exercise.data.retryIncorrectAnswers ?? true);
   const testAnswerMode = mode === 'test';
-  const [wordAnswers, setWordAnswers] = useState<Record<string, Record<string, string>>>({});
-  const [multiAnswerSlots, setMultiAnswerSlots] = useState<Record<string, string[][]>>({});
-
-  const isSingleField = exercise.data.mode === 'single-field';
-  const requireAllPrimaryAnswers = exercise.data.requireAllPrimaryAnswers ?? false;
-  const isMultiAnswerMode = !isSingleField && requireAllPrimaryAnswers;
-
-  // A word's earlier correct answers narrow which forms its later steps accept.
-  const itemAt = (index: number) => {
-    const item = items[index];
-    return isSingleField || isMultiAnswerMode
-      ? item
-      : narrowFormIdentificationItem(item as FormIdentificationItem, wordAnswers[item.wordId] ?? {});
-  };
+  const format = morphologyResponseFormat(exercise.data);
   const restoredAnswers =
     !queueEnabled && initialAnswer?.type === 'generated-form-identification' ? initialAnswer.answers : {};
   const firstUnansweredIndex = items.findIndex(item => !restoredAnswers[item.id]?.trim());
   const restoredIndex = firstUnansweredIndex >= 0 ? firstUnansweredIndex : Math.max(items.length - 1, 0);
-  const restoredItemId = items[restoredIndex]?.id;
-  const [userAnswer, setUserAnswer] = useState(restoredItemId ? (restoredAnswers[restoredItemId] ?? '') : '');
+  const [draft, setDraft] = useState<MorphologyDraft | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [submittedAnswers, setSubmittedAnswers] = useState<Record<string, string>>(restoredAnswers);
 
@@ -130,6 +107,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     showExplanation,
     handleCorrect,
     handleIncorrect,
+    clearFeedback,
     reset,
     shouldResetExercise,
     resetExercise,
@@ -143,20 +121,51 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     answerLevel ?? escalationLevels[Math.min(misses - 1, escalationLevels.length - 1)];
   const queueLevel = levelAfterMisses(failures[itemIndex] ?? 0);
   const feedbackLevel = queueEnabled && isCorrect === false ? queueLevel : level;
-  const correctAnswerOf = (item: ResolvedFormIdentificationItem) =>
-    isSingleField
-      ? (item as SingleFieldFormIdentificationItem).correctAnswerDisplay
-      : isMultiAnswerMode
-        ? (item as MultiAnswerFormIdentificationItem).correctAnswerDisplay
-        : (item as FormIdentificationItem).correctAnswer;
   const feedbackMessage =
     queueEnabled && isCorrect === false ? queueLevel?.message || 'Incorrect. You’ll try this word again.' : message;
 
+  if (items.length === 0) {
+    return (
+      <ExerciseMessageCard
+        tone="warning"
+        title="No items found"
+        message="No matching word forms found."
+      />
+    );
+  }
+
+  const context = stepContext(items, itemIndex, submittedAnswers);
+  const { previous } = context;
+  const previousSlots = previous.map(({ values }) => values);
+  // Practice advances only on a correct step. A retry already clears the entire word.
+  const prompt = items[itemIndex];
+  const currentItem =
+    !testAnswerMode && 'acceptedAnswers' in prompt
+      ? narrowFormIdentificationItem(prompt, Object.fromEntries(previous.map(({ step, values }) => [step, values[0]])))
+      : prompt;
+  const correctAnswer =
+    'correctAnswerDisplay' in currentItem ? currentItem.correctAnswerDisplay : currentItem.correctAnswer;
+  const { answer, field } =
+    draft ?? openMorphologyAnswer(currentItem, submittedAnswers[currentItem.id] ?? '', format);
+
+  const typedHint = !field ? typedAnswerHint(format) : null;
+  let feedbackAnswer: React.ReactNode = correctAnswer;
+  if (!testAnswerMode && field && feedbackLevel?.showAnswer && isCorrect === false) {
+    if ('stepIndex' in currentItem) feedbackAnswer = stepCorrection(currentItem, previousSlots);
+    else if (!('step' in currentItem)) {
+      feedbackAnswer = (
+        <MorphologyReadings item={currentItem} steps={field.steps} answer={submittedAnswers[currentItem.id]} />
+      );
+    }
+  }
+  const updateDraft = (next: MorphologyDraft) => {
+    if (isCorrect === false && next.answer !== answer) clearFeedback();
+    setDraft(next);
+  };
+
   const handleExerciseReset = () => {
     cancelPendingAdvance();
-    setUserAnswer('');
-    setWordAnswers({});
-    setMultiAnswerSlots({});
+    setDraft(null);
     setSubmittedAnswers({});
     setIsProcessing(false);
     resetIndex();
@@ -164,11 +173,8 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   };
 
   const handleSubmit = () => {
-    if (isProcessing || items.length === 0 || !userAnswer.trim() || resetRequired) return;
-    if (currentIndex >= items.length) return;
-
-    const currentItem = itemAt(itemIndex);
-    const nextAnswers = { ...submittedAnswers, [currentItem.id]: userAnswer };
+    if (isProcessing || resetRequired || !answer.trim()) return;
+    const nextAnswers = { ...submittedAnswers, [currentItem.id]: answer };
     setSubmittedAnswers(nextAnswers);
     setIsProcessing(true);
 
@@ -178,36 +184,11 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       return;
     }
 
-    let correct = false;
-    if (isSingleField) {
-      correct = validateSingleFieldFormIdentificationExercise(
-        userAnswer,
-        currentItem as SingleFieldFormIdentificationItem
-      ).isCorrect;
-    } else if (isMultiAnswerMode) {
-      const item = currentItem as MultiAnswerFormIdentificationItem;
-      const validation = validateMultiAnswerStep(userAnswer, item);
-      if (validation.isCorrect) {
-        const slots = [...(multiAnswerSlots[item.wordId] || [])];
-        slots[item.stepIndex] = validation.answerSlots;
-        correct = validatePartialMultiAnswerPaths(
-          slots,
-          item.steps.slice(0, item.stepIndex + 1),
-          item.primaryFormPaths,
-          item.readingAlternatives
-        ).isCorrect;
-        if (correct) setMultiAnswerSlots(previous => ({ ...previous, [item.wordId]: slots }));
-      }
-    } else {
-      const item = currentItem as FormIdentificationItem;
-      correct = validateGeneratedFormIdentificationExercise(userAnswer, item).isCorrect;
-      if (correct) {
-        setWordAnswers(previous => ({
-          ...previous,
-          [item.wordId]: { ...previous[item.wordId], [item.step]: normalizeAnswer(userAnswer) },
-        }));
-      }
-    }
+    const { isCorrect: correct } = !('step' in currentItem)
+      ? validateSingleFieldFormIdentificationExercise(answer, currentItem)
+      : 'stepIndex' in currentItem
+        ? validateMultiAnswerStep(answer, currentItem, previousSlots)
+        : validateGeneratedFormIdentificationExercise(answer, currentItem);
 
     if (correct) handleCorrect(isLastItem);
     else handleIncorrect();
@@ -237,8 +218,6 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       }
       if (queueEnabled && !correct) {
         const wordId = currentItem.wordId;
-        setWordAnswers(previous => ({ ...previous, [wordId]: {} }));
-        setMultiAnswerSlots(previous => ({ ...previous, [wordId]: [] }));
         setSubmittedAnswers(previous => {
           const next = { ...previous };
           for (const item of items) if (item.wordId === wordId) delete next[item.id];
@@ -246,13 +225,13 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
         });
         goToItem(requeueWord(currentIndex));
       }
-      setUserAnswer('');
+      setDraft(null);
       reset();
       setIsProcessing(false);
     };
     // A shown answer stays until the student acknowledges it.
     const missLevel = levelAfterMisses((failures[itemIndex] ?? 0) + 1);
-    if (!correct && revealsHintOrAnswer(missLevel, undefined, correctAnswerOf(currentItem))) {
+    if (!correct && revealsHintOrAnswer(missLevel, undefined, correctAnswer)) {
       awaitConfirmation(afterAdvance);
       return;
     }
@@ -268,24 +247,12 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       onComplete?.(0);
       return;
     }
-    const nextItemId = items[currentIndex + 1]?.id;
-    setUserAnswer(nextItemId ? (submittedAnswers[nextItemId] ?? '') : '');
+    setDraft(null);
     setIsProcessing(false);
     reset();
     nextItem();
   };
 
-  if (items.length === 0) {
-    return (
-      <ExerciseMessageCard
-        tone="warning"
-        title="No items found"
-        message="No vocabulary words match the configured filters for this exercise."
-      />
-    );
-  }
-
-  const currentItem = itemAt(itemIndex);
   const nextWordId = items[order[currentIndex + 1]]?.wordId;
   const completedWords =
     new Set(
@@ -317,101 +284,78 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       />
 
       <Card>
-        <CardContent className="p-6 space-y-4">
-          <div className="space-y-2">
-            {!isSingleField && (
-              <div className="text-sm text-gray-500">
-                Step:{' '}
-                <span className="font-medium">
-                  {formatLabel(
-                    isMultiAnswerMode
-                      ? (currentItem as MultiAnswerFormIdentificationItem).step
-                      : (currentItem as FormIdentificationItem).step
-                  )}
+        <CardContent className="space-y-4 p-4 sm:p-6">
+          <div className="text-lg font-medium flex flex-wrap items-baseline gap-2">
+            <span className="bg-roman-red text-white px-2 py-0.5 rounded">
+              <SimpleRichDisplay
+                className="text-white prose-p:text-white"
+                content={
+                  currentItem.hasSelectedForm
+                    ? currentItem.selected_form
+                    : currentItem.dictionary_entry || currentItem.selected_form
+                }
+              />
+            </span>
+            {exercise.data.showDictionaryEntry &&
+              currentItem.hasSelectedForm &&
+              (currentItem.dictionary_entry || currentItem.root_word) &&
+              (currentItem.dictionary_entry || currentItem.root_word) !== currentItem.selected_form && (
+                <span className="text-xs font-medium text-gray-400">
+                  <SimpleRichDisplay content={currentItem.dictionary_entry || currentItem.root_word} />
                 </span>
+              )}
+          </div>
+
+          {field ? (
+            <MorphologyEntryField
+              questionId={currentItem.id}
+              lastQuestion={isLastItem}
+              field={field}
+              context={context}
+              practice={!testAnswerMode}
+              onChange={updateDraft}
+              onSubmit={handleSubmit}
+              disabled={isProcessing || resetRequired}
+            />
+          ) : (
+            <>
+              <div className="space-y-1 text-sm text-slate-600">
+                <strong>
+                  Identify{' '}
+                  {'step' in currentItem
+                    ? formatLabel(currentItem.step)
+                    : currentItem.steps.map(formatLabel).join(', ')}
+                </strong>
+                {typedHint && <p>{typedHint}</p>}
+                {previous.map(({ step, values }) => (
+                  <p key={step}>
+                    {formatLabel(step)}: {values.join('; ')}
+                  </p>
+                ))}
               </div>
-            )}
-            <div className="text-lg font-medium flex items-baseline gap-2">
-              <span className="bg-roman-red text-white px-2 py-0.5 rounded">
-                <SimpleRichDisplay
-                  className="text-white prose-p:text-white"
-                  content={
-                    currentItem.hasSelectedForm
-                      ? currentItem.selected_form
-                      : currentItem.dictionary_entry || currentItem.selected_form
-                  }
-                />
-              </span>
-              {exercise.data.showDictionaryEntry &&
-                currentItem.hasSelectedForm &&
-                (currentItem.dictionary_entry || currentItem.root_word) &&
-                (currentItem.dictionary_entry || currentItem.root_word) !== currentItem.selected_form && (
-                  <span className="text-xs font-medium text-gray-400">
-                    <SimpleRichDisplay content={currentItem.dictionary_entry || currentItem.root_word} />
-                  </span>
-                )}
-            </div>
-          </div>
-
-          <div className="text-sm text-gray-600">
-            {isSingleField ? (
-              <>
-                <strong>Question:</strong> Identify the:{' '}
-                <span className="font-medium">
-                  {(currentItem as SingleFieldFormIdentificationItem).steps.map(formatLabel).join(', ')}
-                </span>
-                <div className="text-xs text-gray-500 mt-1">
-                  Format: values separated by commas
-                  {getExpectedAnswerCount(currentItem) > 1 && ', multiple answers by semicolons'} (e.g.,{' '}
-                  {getExpectedAnswerCount(currentItem) > 1
-                    ? `${(currentItem as SingleFieldFormIdentificationItem).steps.map(() => 'x').join(',')};${(currentItem as SingleFieldFormIdentificationItem).steps.map(() => 'y').join(',')}`
-                    : (currentItem as SingleFieldFormIdentificationItem).steps.map(() => 'x').join(',')}
-                  )
-                </div>
-              </>
-            ) : isMultiAnswerMode ? (
-              <>
-                <strong>Question:</strong> Identify the{' '}
-                <span className="font-medium">
-                  {formatLabel((currentItem as MultiAnswerFormIdentificationItem).step)}
-                </span>
-                {(currentItem as MultiAnswerFormIdentificationItem).expectedAnswerCount > 1 && (
-                  <div className="text-xs text-gray-500 mt-1">
-                    Enter {(currentItem as MultiAnswerFormIdentificationItem).expectedAnswerCount} answers separated by
-                    semicolons (e.g., x;y)
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <strong>Question:</strong> What is the{' '}
-                <span className="font-medium">{formatLabel((currentItem as FormIdentificationItem).step)}</span> of this
-                word?
-              </>
-            )}
-          </div>
-
-          <ExerciseInput
-            value={userAnswer}
-            onChange={setUserAnswer}
-            onSubmit={handleSubmit}
-            placeholder={
-              isSingleField
-                ? `e.g., ${(currentItem as SingleFieldFormIdentificationItem).steps.map(() => 'value').join(',')}${getExpectedAnswerCount(currentItem) > 1 ? ';...' : ''}`
-                : isMultiAnswerMode && (currentItem as MultiAnswerFormIdentificationItem).expectedAnswerCount > 1
-                  ? `e.g., answer1;answer2`
-                  : 'Type your answer...'
-            }
-            disabled={isProcessing || resetRequired}
-          />
+              <ExerciseInput
+                submitOnEnter={false}
+                value={answer}
+                onChange={answer => updateDraft({ answer })}
+                onSubmit={handleSubmit}
+                placeholder={
+                  'step' in currentItem
+                    ? 'Type your answer...'
+                    : `e.g., ${currentItem.steps.map(() => 'value').join(',')}`
+                }
+                disabled={isProcessing || resetRequired}
+              />
+            </>
+          )}
 
           {/* No hint is passed: a word's definition does not help identify its form. */}
           {!testAnswerMode && (
             <FeedbackDisplay
+              focusAction={Boolean(field)}
               isCorrect={isCorrect}
               message={feedbackMessage}
               level={feedbackLevel}
-              correctAnswer={correctAnswerOf(currentItem)}
+              correctAnswer={feedbackAnswer}
               showExplanation={showExplanation}
               onContinue={(isCorrect || queueEnabled) && isAwaitingConfirmation ? confirmAdvance : undefined}
               allowContinueOnIncorrect={queueEnabled}
