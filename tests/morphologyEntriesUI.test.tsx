@@ -253,7 +253,9 @@ describe('single-field dropdown entries', () => {
     expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
 
     choose(3, 'Case', 'genitive');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove entry 2' }));
+    const remove = screen.getByRole('button', { name: 'Remove entry 2' });
+    expect(remove).toHaveTextContent(/^$/);
+    fireEvent.click(remove);
     expect(entryGroups()).toHaveLength(3);
     expect(entry(2).getByLabelText('Case')).toHaveValue('Genitive');
     expect(screen.getByRole('button', { name: 'Add entry' })).toHaveFocus();

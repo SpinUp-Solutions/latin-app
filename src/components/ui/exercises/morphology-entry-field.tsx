@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useLayoutEffect, useRef } from 'react';
-import { Lock, Plus, X } from 'lucide-react';
+import { Lock, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../button';
 import { MorphologyCombobox, type SelectionAction } from './morphology-combobox';
 import { formatLabel } from '@/src/utils/label-formatter';
@@ -162,7 +162,7 @@ export function MorphologyEntryField({
         )}
         {entries.map((entry, index) => {
           const linked = format === 'all-readings' && index < linkedRows;
-          const action = linked ? 'Clear' : 'Remove';
+          const actionLabel = `${linked ? 'Clear' : 'Remove'} entry ${index + 1}`;
           const entryLabel = `Entry ${index + 1}`;
           const invariantLabel = entry.invariantStep ? formatLabel(entry.invariantStep) : '';
           const lockedSteps = steps.filter(step => isEntryFieldLocked(entry, step, partOfSpeech));
@@ -222,9 +222,10 @@ export function MorphologyEntryField({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
+                  size={linked ? 'sm' : 'icon'}
                   className="absolute right-1.5 top-2 h-8 gap-1 px-2 font-sans text-xs text-slate-600 hover:bg-red-50 hover:text-roman-red"
-                  aria-label={`${action} entry ${index + 1}`}
+                  aria-label={actionLabel}
+                  title={actionLabel}
                   disabled={linked && !entry.values[steps[0]]}
                   onClick={event => {
                     if (!linked) return remove(index);
@@ -232,8 +233,14 @@ export function MorphologyEntryField({
                     update(index, steps[0], '');
                     event.currentTarget.closest('fieldset')?.querySelector('input')?.focus();
                   }}>
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  {action}
+                  {linked ? (
+                    <>
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      Clear
+                    </>
+                  ) : (
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  )}
                 </Button>
               )}
             </fieldset>
