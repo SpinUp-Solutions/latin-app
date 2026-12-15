@@ -49,6 +49,23 @@ jobs:
           NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '000000000000'
           NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:e2e'
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      - name: Smoke-test Firebase Admin in the production build
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+          SENTRY_DSN: ''
+          NEXT_PUBLIC_SENTRY_DSN: ''
+        run: |
+          # Vercel disables require(ESM) by default. Firebase Admin loads jose through jwks-rsa.
+          runtime_options=$(node -p "require('./vercel.json').env?.NODE_OPTIONS ?? ''")
+          export NODE_OPTIONS="--no-experimental-require-module $runtime_options"
+          node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl -fs --retry-connrefused --retry 5 --max-time 10 http://127.0.0.1:3100/api/health
+          # A signed-out request must reach the auth guard without reading Firestore.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/api/admin/lessons)
+          echo "GET /api/admin/lessons returned $code (expected 401)"
+          test "$code" = 401
 
   test:
     strategy:
