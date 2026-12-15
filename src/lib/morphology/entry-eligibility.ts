@@ -34,6 +34,6 @@ export function dropdownPartOfSpeech(
 ): EntryPartOfSpeech | undefined {
   if (pos !== 'noun' && pos !== 'adjective' && pos !== 'verb' && pos !== 'pronoun') return undefined;
   if (new Set(key.steps).size !== key.steps.length) return undefined;
-  const readings = [...key.required.flatMap(slot => [slot.preferred, ...slot.alternatives]), ...key.optional];
+  const readings = [...key.primaryFormPaths, ...key.optionalFormPaths];
   return readings.every(entryExamples(pos, key.steps, format !== 'single-field')) ? pos : undefined;
 }

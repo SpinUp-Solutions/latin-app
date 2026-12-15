@@ -8,7 +8,7 @@ import type {
 } from '@/src/types/exercises/schemas/form-identification';
 import { dropdownPartOfSpeech } from '@/src/lib/morphology/entry-eligibility';
 import { prepareMorphologyAnswerKey } from '@/src/lib/morphology/prepare';
-import { freezeReadings, type MorphologyAnswerKey } from '@/src/lib/morphology/answer-key';
+import type { MorphologyAnswerKey } from '@/src/lib/morphology/answer-key';
 import { morphologyResponseFormat } from '@/src/lib/morphology/response-format';
 import { effectiveParadigmConfigs } from '@/src/utils/exercises/legacyExerciseCompat';
 import { deriveParadigm } from '@/src/utils/paradigm';
@@ -22,9 +22,7 @@ import {
 } from '@/src/lib/morphology/readings';
 
 export type ResolvedFormIdentificationItem =
-  | FormIdentificationItem
-  | MultiAnswerFormIdentificationItem
-  | SingleFieldFormIdentificationItem;
+  FormIdentificationItem | MultiAnswerFormIdentificationItem | SingleFieldFormIdentificationItem;
 
 /** The production collector has already checked the word against this exercise. */
 export type LoadedExerciseWord = ExerciseWordResponse & { morphologyKey?: MorphologyAnswerKey };
@@ -49,8 +47,7 @@ export function createGeneratedFormIdentificationItems(
       key = prepareMorphologyAnswerKey(word, configs[paradigm]?.steps ?? []) ?? undefined;
     }
     if (!key) return [];
-    const { steps } = key;
-    const readings = freezeReadings(key);
+    const { steps, primaryFormPaths, optionalFormPaths } = key;
     const base = {
       wordId: word.id,
       word: word.root_word,
@@ -59,7 +56,8 @@ export function createGeneratedFormIdentificationItems(
       selected_form: word.selected_form,
       hasSelectedForm: hasSelectedForm(word),
       entryPartOfSpeech: dropdownPartOfSpeech(word.part_of_speech, key, format),
-      ...readings,
+      primaryFormPaths,
+      optionalFormPaths,
     };
     switch (format) {
       case 'single-field':
@@ -68,7 +66,7 @@ export function createGeneratedFormIdentificationItems(
             ...base,
             id: word.id,
             steps,
-            correctAnswerDisplay: formatSingleFieldReadings(steps, readings.primaryFormPaths),
+            correctAnswerDisplay: formatSingleFieldReadings(steps, primaryFormPaths),
             hint: word.definitions?.join('; '),
           },
         ];
@@ -80,20 +78,18 @@ export function createGeneratedFormIdentificationItems(
           steps,
           stepIndex,
           totalSteps: steps.length,
-          expectedAnswerCount: readings.primaryFormPaths.length,
-          correctAnswerDisplay: readings.primaryFormPaths.map(path => path[step]).join(';'),
+          expectedAnswerCount: primaryFormPaths.length,
+          correctAnswerDisplay: primaryFormPaths.map(path => path[step]).join(';'),
           hint: word.definitions?.join('; '),
         }));
-      case 'one-reading': {
-        const accepted = [...key.optional, ...key.required.flatMap(slot => slot.alternatives)];
+      case 'one-reading':
         return steps.map(step => ({
           ...base,
           id: `${word.id}-${step}`,
           step,
-          ...stepAnswers(readings.primaryFormPaths, accepted, step),
+          ...stepAnswers(primaryFormPaths, optionalFormPaths, step),
           hint: getHintForStep(word, step),
         }));
-      }
     }
   });
 }

@@ -1,3 +1,4 @@
+import type { Reading } from './answer-key';
 import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-responses';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 import { stripMacrons } from '@/src/utils/exercises/helpers';
@@ -18,7 +19,7 @@ export function invariantFields(pos: string): readonly FormIdentificationStep[] 
  * (e.g. fās, frūgī, quattuor, positive nēquam, nīl, pote), and false for declined forms stored in
  * the same table (e.g. comparative/superlative nēquior/nēquissimus, oblique nihilī/nihilō, plural mīlia).
  */
-export function isInvariantIndeclinableForm(word: ExerciseWordResponse): boolean {
+function isInvariantIndeclinableForm(word: ExerciseWordResponse): boolean {
   if ((word.part_of_speech !== 'noun' && word.part_of_speech !== 'adjective') || word.declension !== 'indeclinable') {
     return false;
   }
@@ -31,4 +32,12 @@ export function isInvariantIndeclinableForm(word: ExerciseWordResponse): boolean
     stripMacrons(form).toLowerCase().trim()
   );
   return headwordForms.includes(selectedKey);
+}
+
+/** Only Indeclinable answers the linked fields of an invariant form. A
+ * comparative or superlative still has its own inflection, even if spelled alike. */
+export function readingForForm(word: ExerciseWordResponse): (path: Reading) => Reading {
+  if (!isInvariantIndeclinableForm(word)) return path => path;
+  const linked = Object.fromEntries(invariantFields(word.part_of_speech).map(step => [step, 'indeclinable']));
+  return path => (path.degree && path.degree !== 'positive' ? path : { ...path, ...linked });
 }

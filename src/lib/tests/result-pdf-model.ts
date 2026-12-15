@@ -1,6 +1,7 @@
 import { ANNOTATION_SPECS } from '@/src/features/sentence-diagramming/annotation-spec';
 import { getSpanText, type DiagramSpan } from '@/src/features/sentence-diagramming/model';
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
+import { submittedStepAnswer } from '@/src/lib/morphology/response-format';
 import { formatScorePercentage, formatScorePoints } from '@/src/lib/tests/formatting';
 import type { ResultPdfSource, ResultPdfStudentIdentity } from '@/src/lib/tests/result-pdf-identity';
 import type { StudentSubmittedTestAttempt } from '@/src/types/test';
@@ -503,7 +504,8 @@ function flattenGeneratedFormIdentification(
   const saved = item.studentAnswer?.type === 'generated-form-identification' ? item.studentAnswer.answers : {};
   return item.answerKey.items.flatMap((keyItem, index) => {
     const result = item.itemResults.answers[index];
-    const studentValue = result?.value ?? saved[keyItem.id];
+    const answer = result?.value ?? saved[keyItem.id] ?? '';
+    const studentValue = 'expectedAnswerCount' in keyItem ? submittedStepAnswer(answer, keyItem.expectedAnswerCount) : answer;
     const stepLabel = 'step' in keyItem ? keyItem.step : keyItem.steps.join(' · ');
     const accepted = 'acceptedAnswers' in keyItem ? keyItem.acceptedAnswers : null;
     const correctDisplay = 'correctAnswerDisplay' in keyItem ? keyItem.correctAnswerDisplay : '';

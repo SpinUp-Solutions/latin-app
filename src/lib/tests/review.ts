@@ -22,7 +22,7 @@ import {
   scoreGeneratedFormIdentificationItems,
   type ExerciseOfType,
 } from './grading';
-import { reviewAnswerDisplay } from '@/src/lib/morphology/review-display';
+import { reviewAnswerDisplay, reviewStepKey } from '@/src/lib/morphology/review-display';
 import type { ResolvedFormIdentificationItem } from './generated-exercises';
 import {
   projectSupportingContent,
@@ -930,11 +930,11 @@ function buildGeneratedFormIdentificationReview(
         stepIndex: item.stepIndex,
         totalSteps: item.totalSteps,
         expectedAnswerCount: item.expectedAnswerCount,
-        correctAnswerDisplay: reviewAnswerDisplay(item),
+        correctAnswerDisplay: reviewAnswerDisplay(item, scores.get(item.id)?.orderedReadings),
       };
     }
     if (isStepItem(item)) {
-      const key = scores.get(item.id)?.stepKey ?? item;
+      const key = reviewStepKey(item, scores.get(item.id)?.stepKey);
       return {
         id: item.id,
         word: item.word,

@@ -14,20 +14,20 @@ async function seedMorphologyReviewTest() {
   await seedAcceptanceData();
   const { db } = getE2EAdmin();
   const cases = ['nominative.singular', 'accusative.singular'];
-  for (const [word, declension] of [
-    ['qainvarform', 'indeclinable'],
-    ['villa', '1'],
+  for (const [id, word, declension] of [
+    ['qa-fas', 'fās', 'indeclinable'],
+    ['villa', 'villa', '1'],
   ]) {
     const { id: _id, ...base } = buildEmptyWord('noun');
     const table = buildIndeclinableNounTable([word], 'nom-acc-sg');
     if (word === 'villa') table.accusative.singular = ['villam'];
     await db
       .collection(VOCABULARY_WORDS_COLLECTION)
-      .doc(word)
+      .doc(id)
       .set({
         ...base,
         word,
-        sort_key: word,
+        sort_key: id,
         declension,
         declension_table: table,
         random_index: 0.5,
@@ -65,11 +65,12 @@ async function seedMorphologyReviewTest() {
     {
       id: 'review',
       items: [
-        exercise('Single field', 'qainvarform', 'single-field'),
-        exercise('All readings', 'qainvarform', 'step-by-step', true),
+        exercise('All fields together', 'qa-fas', 'single-field'),
+        exercise('All readings', 'qa-fas', 'step-by-step', true),
         exercise('Noun declension', 'villa', 'step-by-step'),
-        exercise('Correct number', 'qainvarform', 'step-by-step', true),
-        exercise('Correct case', 'qainvarform', 'step-by-step', true),
+        exercise('Correct number', 'qa-fas', 'step-by-step', true),
+        exercise('Correct case', 'qa-fas', 'step-by-step', true),
+        exercise('Step by step', 'qa-fas', 'step-by-step'),
       ],
     },
   ];
@@ -79,7 +80,9 @@ async function seedMorphologyReviewTest() {
     .update({ pages, ...getTestVersionSummaryFields(pages) });
 }
 
-test('submitted review credits an alternate noun reading and exports the result', async ({ page }, testInfo) => {
+test('submitted review rejects concrete readings of an invariant noun and exports the result', async ({
+  page,
+}, testInfo) => {
   test.slow();
   await seedMorphologyReviewTest();
   await signIn(page, E2E_USERS.scoreOnly);
@@ -91,6 +94,7 @@ test('submitted review credits an alternate noun reading and exports the result'
   expect(await response.text()).not.toMatch(
     /"(?:readingAlternatives|correctAnswerDisplay|acceptedAnswers|primaryFormPaths|expectedAnswerCount)"/
   );
+  await expect(page.getByText('fās', { exact: true }).first()).toBeVisible();
   const inputs = page.getByRole('combobox');
   const checks = page.getByRole('button', { name: 'Check', exact: true });
   const firstEntry = page.getByRole('group', { name: 'Entry 1', exact: true }).first();
@@ -105,10 +109,11 @@ test('submitted review credits an alternate noun reading and exports the result'
   await numberField.selectOption('singular');
   await checks.first().click();
   for (const [index, values] of [
-    ['accusative', 'singular'],
+    ['indeclinable', 'indeclinable'],
     ['1'],
-    ['dative', 'singular'],
-    ['accusative', 'plural'],
+    ['dative', 'indeclinable'],
+    ['indeclinable', 'plural'],
+    ['nominative', 'singular'],
   ].entries()) {
     for (const value of values) {
       await inputs.nth(index + 2).selectOption(value);
@@ -117,16 +122,20 @@ test('submitted review credits an alternate noun reading and exports the result'
   }
   await expect(page.getByText(/accepted examples|correct answer:/i)).toHaveCount(0);
   await submitCurrentTest(page);
-  await expect(page.getByText('8 / 10 points', { exact: true })).toBeVisible();
+  await expect(page.getByText('6 / 12 points', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Review answers' }).click();
-  for (const name of [/Exercise 1: Single field/, /Exercise 2: All readings/]) {
+  for (const name of [/Exercise 1: All fields together/, /Exercise 2: All readings/]) {
     const toggle = page.getByRole('button', { name });
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
     const region = page.getByRole('region', { name });
-    await expect(region).toContainText(/accusative, singular/i);
-    await expect(region).toContainText(/nominative, singular/i);
+    await expect(region).not.toContainText(/nominative, singular/i);
     await expect(region).toContainText(/indeclinable/i);
   }
+  const stepToggle = page.getByRole('button', { name: /Exercise 6: Step by step/ });
+  if ((await stepToggle.getAttribute('aria-expanded')) !== 'true') await stepToggle.click();
+  const stepReview = page.getByRole('region', { name: /Exercise 6: Step by step/ });
+  await expect(stepReview.getByText('Incorrect', { exact: true })).toHaveCount(2);
+  await expect(stepReview.getByText('Indeclinable', { exact: true })).toHaveCount(2);
   for (const name of [/Exercise 4: Correct number/, /Exercise 5: Correct case/]) {
     const toggle = page.getByRole('button', { name });
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -142,26 +151,25 @@ test('submitted review credits an alternate noun reading and exports the result'
 async function openMorphologyEditor(page: Page) {
   await signIn(page, E2E_USERS.admin, '/admin');
   await page.goto(`/admin/tests/edit/${E2E_IDS.scoreTest}/versions/${E2E_IDS.scoreVersion}/edit`);
-  await page.getByRole('button', { name: 'Edit Single field', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit All fields together', exact: true }).click();
 }
 
-test('teacher preview shows selected grammatical alternatives for one required reading', async ({ page }) => {
+test('teacher preview shows only Indeclinable for invariant nouns', async ({ page }) => {
   await seedMorphologyReviewTest();
   await openMorphologyEditor(page);
   await expect(page.getByRole('button', { name: 'All fields together', pressed: true })).toBeVisible();
   await page.getByRole('button', { name: /Preview Sample Items/ }).click();
   await expect(page.getByText('Case · Number', { exact: true })).toBeVisible();
   const answer = page.getByText('Answer:', { exact: true }).locator('..');
-  for (const reading of ['Indeclinable', 'Nominative, Singular', 'Accusative, Singular']) {
-    await expect(answer).toContainText(reading);
-  }
+  await expect(answer).toHaveText('Answer: Indeclinable');
+  await expect(page.getByText(/Also valid|Also accepted/)).toHaveCount(0);
 });
 
 test('switching pools distinguishes loading, a failed read and an empty result on retry', async ({ page }) => {
   await seedMorphologyReviewTest();
   const pools = getE2EAdmin().db.collection(VOCABULARY_POOL_COLLECTION);
   for (const [name, wordDocIds] of [
-    ['Nouns', ['qainvarform']],
+    ['Nouns', ['qa-fas']],
     ['Empty', []],
   ] as const) {
     await pools.doc(name).set({

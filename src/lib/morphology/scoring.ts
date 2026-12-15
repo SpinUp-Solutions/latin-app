@@ -7,19 +7,27 @@ import {
   type ResolvedFormIdentificationItem,
 } from './items';
 import { morphologyResponseFormat } from './response-format';
-import { requiredReadings, type Reading } from '@/src/lib/morphology/answer-key';
+import { requiredReadings, type Reading } from './answer-key';
+import { bestPairing } from './pairing';
+import { evaluateRequireAll } from './require-all';
 import { normalizeAnswer } from '@/src/utils/exercises/helpers';
 import {
   FormIdentificationItemSchema,
   type FormIdentificationItem,
   SingleFieldFormIdentificationItemSchema,
   type SingleFieldFormIdentificationItem,
-  MultiAnswerFormIdentificationItemSchema,
   type MultiAnswerFormIdentificationItem,
   type FormIdentificationStep,
 } from '@/src/types/exercises/schemas/form-identification';
 import { compactReadingSteps } from '@/src/lib/morphology/readings';
 import { getAcceptedAnswersForStep } from '@/src/lib/morphology/answer-spellings';
+
+export { validateMultiAnswerStep, validatePartialMultiAnswerPaths } from './require-all';
+
+/** Step fractions for callers that do not need the matched order for review. */
+export function scoreMultiAnswerSteps(items: MultiAnswerFormIdentificationItem[], answers: Record<string, string>) {
+  return evaluateRequireAll(items, answers).fractions;
+}
 
 export const validateGeneratedFormIdentificationExercise = (
   userAnswer: string,
@@ -42,68 +50,6 @@ export interface SingleFieldPartialCredit {
   earnedUnits: number;
   availableUnits: number;
 }
-
-/**
- * Highest total from pairing each row with a different column (the Hungarian algorithm). The
- * student's answer sets the matrix size, so trying every pairing could stall grading.
- */
-const bestPairing = (scores: number[][]): [number, number][] => {
-  if (!scores[0]?.length) return [];
-  const tall = scores.length > (scores[0]?.length ?? 0);
-  const matrix = tall ? scores[0].map((_, column) => scores.map(row => row[column])) : scores;
-  const columnCount = matrix[0]?.length ?? 0;
-  const rowPotential = Array<number>(matrix.length + 1).fill(0);
-  const columnPotential = Array<number>(columnCount + 1).fill(0);
-  // Index 0 is a placeholder column holding the row currently being placed.
-  const rowOfColumn = Array<number>(columnCount + 1).fill(0);
-  const previousColumn = Array<number>(columnCount + 1).fill(0);
-
-  for (let row = 1; row <= matrix.length; row++) {
-    rowOfColumn[0] = row;
-    let column = 0;
-    const slack = Array<number>(columnCount + 1).fill(Infinity);
-    const visited = Array<boolean>(columnCount + 1).fill(false);
-    do {
-      visited[column] = true;
-      const currentRow = rowOfColumn[column];
-      let delta = Infinity;
-      let nextColumn = 0;
-      for (let candidate = 1; candidate <= columnCount; candidate++) {
-        if (visited[candidate]) continue;
-        const cost = -matrix[currentRow - 1][candidate - 1] - rowPotential[currentRow] - columnPotential[candidate];
-        if (cost < slack[candidate]) {
-          slack[candidate] = cost;
-          previousColumn[candidate] = column;
-        }
-        if (slack[candidate] < delta) {
-          delta = slack[candidate];
-          nextColumn = candidate;
-        }
-      }
-      for (let candidate = 0; candidate <= columnCount; candidate++) {
-        if (visited[candidate]) {
-          rowPotential[rowOfColumn[candidate]] += delta;
-          columnPotential[candidate] -= delta;
-        } else {
-          slack[candidate] -= delta;
-        }
-      }
-      column = nextColumn;
-    } while (rowOfColumn[column] !== 0);
-    do {
-      const previous = previousColumn[column];
-      rowOfColumn[column] = rowOfColumn[previous];
-      column = previous;
-    } while (column !== 0);
-  }
-
-  const pairs: [number, number][] = [];
-  for (let column = 1; column <= columnCount; column++) {
-    const row = rowOfColumn[column];
-    if (row > 0) pairs.push(tall ? [column - 1, row - 1] : [row - 1, column - 1]);
-  }
-  return pairs;
-};
 
 /** Each displayed field has equal weight. In the expanded spelling, all repetitions
  * of the invariant field must match to earn that field's credit. */
@@ -210,126 +156,13 @@ export function evaluateReadings(userAnswer: string, currentItem: SingleFieldFor
   return { score, matched, optional };
 }
 
-/** Grade the columns of a Require All response against distinct required readings.
- * Each column uses one complete path, including when an alternative earns the most credit. */
-export function scoreMultiAnswerSteps(items: MultiAnswerFormIdentificationItem[], answers: Record<string, string>) {
-  const fractions = items.map(() => 0);
-  const first = items[0];
-  if (!first?.primaryFormPaths.length) return fractions;
-
-  const slots = requiredReadings(first).map(slot =>
-    slot.map(path =>
-      items.map(({ step }) => {
-        const value = path[step];
-        return value ? getAcceptedAnswersForStep(step, value).map(normalizeAnswer) : [];
-      })
-    )
-  );
-  const responses = items.map(item => {
-    const parts = (answers[item.id] ?? '').split(';').map(normalizeAnswer);
-    return parts.length === item.expectedAnswerCount ? parts : [];
-  });
-  // Break equal-credit ties in favor of earlier steps. One extra matched field
-  // must outweigh every possible tiebreak across the entire assignment.
-  const fieldWeight = 1 + slots.length * items.length * items.length;
-  const comparisons = slots.map((_, submitted) =>
-    slots.map(readings => {
-      let best = { weight: 0, matches: [] as number[] };
-      for (const reading of readings) {
-        const matches = reading.flatMap((aliases, step) =>
-          responses[step][submitted] && aliases.includes(responses[step][submitted]) ? [step] : []
-        );
-        const weight = matches.reduce((sum, step) => sum + fieldWeight + items.length - step, 0);
-        if (weight > best.weight) best = { weight, matches };
-      }
-      return best;
-    })
-  );
-  for (const [submitted, expected] of bestPairing(comparisons.map(row => row.map(pair => pair.weight)))) {
-    for (const step of comparisons[submitted][expected].matches) fractions[step]++;
-  }
-  return fractions.map(count => count / slots.length);
-}
-
-export const validateMultiAnswerStep = (
-  userAnswer: string,
-  currentItem: MultiAnswerFormIdentificationItem,
-  previous?: string[][]
-) => {
-  const validatedItem = MultiAnswerFormIdentificationItemSchema.parse(currentItem);
-  const userParts = userAnswer.split(';').map(part => part.trim());
-  const rejected = { isCorrect: false, answerSlots: [] as string[] };
-
-  if (!normalizeAnswer(userAnswer) || userParts.length !== validatedItem.expectedAnswerCount) return rejected;
-
-  if (previous && previous.length !== validatedItem.stepIndex) return rejected;
-  const rows = [...(previous ?? []), userParts];
-  const steps = previous ? validatedItem.steps.slice(0, validatedItem.stepIndex + 1) : [validatedItem.step];
-  const match = validatePartialMultiAnswerPaths(
-    rows,
-    steps,
-    validatedItem.primaryFormPaths,
-    validatedItem.readingAlternatives
-  );
-  if (!match.isCorrect) return rejected;
-  return { isCorrect: true, answerSlots: userParts };
-};
-
-export const validatePartialMultiAnswerPaths = (
-  answerSlotsSoFar: string[][],
-  stepsCompleted: FormIdentificationStep[],
-  primaryFormPaths: MultiAnswerFormIdentificationItem['primaryFormPaths'],
-  alternatives?: MultiAnswerFormIdentificationItem['readingAlternatives']
-) => {
-  const slotCount = answerSlotsSoFar[0]?.length ?? 0;
-  const orderedReadings: Reading[] = [];
-  if (slotCount === 0) return { isCorrect: false, failedSlots: [] as number[], orderedReadings };
-
-  const slots = requiredReadings({ primaryFormPaths, readingAlternatives: alternatives });
-  const rows = answerSlotsSoFar.map(row => row.map(normalizeAnswer));
-  const spellings = slots.map(slot =>
-    slot.map(path =>
-      stepsCompleted.map(step => (path[step] ? getAcceptedAnswersForStep(step, path[step]).map(normalizeAnswer) : []))
-    )
-  );
-  // A column must match one coherent reading of a distinct required slot.
-  const matchingReading = (column: number, slot: number) =>
-    spellings[slot].findIndex(reading => reading.every((aliases, row) => aliases.includes(rows[row]?.[column])));
-  const possibleSlots = Array.from({ length: slotCount }, (_, column) =>
-    slots.flatMap((_, index) => (matchingReading(column, index) >= 0 ? [index] : []))
-  );
-  const pathAssignedToSlot = Array<number>(slots.length).fill(-1);
-  const assignSlotToPath = (slotIndex: number, visitedPaths: Set<number>): boolean => {
-    for (const pathIndex of possibleSlots[slotIndex]) {
-      if (visitedPaths.has(pathIndex)) continue;
-      visitedPaths.add(pathIndex);
-      const assignedSlot = pathAssignedToSlot[pathIndex];
-      if (assignedSlot === -1 || assignSlotToPath(assignedSlot, visitedPaths)) {
-        pathAssignedToSlot[pathIndex] = slotIndex;
-        return true;
-      }
-    }
-
-    return false;
-  };
-  const failedSlots: number[] = [];
-  for (let slotIndex = 0; slotIndex < slotCount; slotIndex++) {
-    if (!assignSlotToPath(slotIndex, new Set())) failedSlots.push(slotIndex);
-  }
-
-  // A later practice reveal must follow the student's order and any alternative they chose.
-  pathAssignedToSlot.forEach((column, slot) => {
-    if (column !== -1) orderedReadings[column] = slots[slot][matchingReading(column, slot)];
-  });
-  return { isCorrect: failedSlots.length === 0, failedSlots, orderedReadings };
-};
-
 type FormItemUnits = [
   itemId: string,
   units: {
     earnedUnits: number;
     availableUnits: number;
     stepKey?: Pick<FormIdentificationItem, 'correctAnswer' | 'acceptedAnswers'>;
+    orderedReadings?: Reading[];
   },
 ];
 
@@ -369,8 +202,10 @@ export function scoreGeneratedFormIdentificationItems(
 
     for (const items of groups.values()) {
       const ordered = [...items].sort((a, b) => a.stepIndex - b.stepIndex);
-      const fractions = scoreMultiAnswerSteps(ordered, answers);
-      ordered.forEach((item, index) => scores.push([item.id, shareOfWord(fractions[index], ordered.length)]));
+      const { fractions, orderedReadings } = evaluateRequireAll(ordered, answers);
+      ordered.forEach((item, index) =>
+        scores.push([item.id, { ...shareOfWord(fractions[index], ordered.length), orderedReadings }])
+      );
     }
     return scores;
   }

@@ -21,6 +21,11 @@ export function MorphologyReadings({
   const result = answer !== undefined && !('step' in item) ? evaluateReadings(answer, item) : null;
   const optional = item.optionalFormPaths.filter((_, index) => !result || result.optional.has(index));
   const anyReading = 'acceptedAnswers' in item;
+  const optionalLabel = anyReading
+    ? 'Also accepted:'
+    : 'stepIndex' in item
+      ? 'Unselected readings (exclude from this exercise):'
+      : 'Also valid (not required):';
   const label = (index: number) => {
     if (result) return result.matched.has(index) ? 'Matched:' : 'Missing:';
     if (anyReading && slots.length > 1) return `Option ${index + 1}:`;
@@ -38,7 +43,7 @@ export function MorphologyReadings({
       )}
       {optional.length > 0 && (
         <div>
-          <strong>{anyReading ? 'Also accepted:' : 'Also valid (not required):'}</strong>{' '}
+          <strong>{optionalLabel}</strong>{' '}
           {optional.map(display).join('; ')}
         </div>
       )}

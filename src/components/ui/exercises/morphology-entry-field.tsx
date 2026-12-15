@@ -13,20 +13,22 @@ import {
   isEntryFieldLocked,
   optionLabel,
   serializeEntries,
+  visibleEntries,
   type EntryDraft,
   type MorphologyDraft,
   type MorphologyEntry,
-  type PreviousStep,
+  type StepContext,
 } from '@/src/lib/morphology/entries';
-import type { MorphologyResponseFormat } from '@/src/lib/morphology/response-format';
+import { REQUIRE_ALL_SCORING_NOTE, type MorphologyResponseFormat } from '@/src/lib/morphology/response-format';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
 
 interface Props {
   field: EntryDraft;
-  previous: PreviousStep[];
+  context: StepContext;
   onChange: (draft: MorphologyDraft) => void;
   /** Adds a Check button. Without it, as in section review, each selection is the answer. */
   onSubmit?: () => void;
+  questionId?: string;
   practice?: boolean;
   disabled?: boolean;
 }
@@ -42,19 +44,31 @@ const instructions: Partial<Record<MorphologyResponseFormat, string>> = {
 };
 
 /** Rows, choices, and Check depend only on the prompt and the student's own selections. */
-export function MorphologyEntryField({ field, previous, onChange, onSubmit, practice = false, disabled }: Props) {
-  const { entries, steps, partOfSpeech, format } = field;
+export function MorphologyEntryField({
+  field,
+  context,
+  onChange,
+  onSubmit,
+  questionId,
+  practice = false,
+  disabled,
+}: Props) {
+  const { steps, partOfSpeech, format } = field;
+  const { previous, linkedRows } = context;
+  const entries = visibleEntries(field, linkedRows);
   const allowMultiple = format !== 'one-reading';
   const instruction = instructions[format];
+  const showScoringNote = format === 'all-readings' && !practice;
   const { hasAnswer, partial, duplicate } = entryProgress(field);
   const canSubmit = hasAnswer && !(practice && partial);
   const options = steps.map(step => ({ step, choices: entryOptions(step, partOfSpeech, steps) }));
+  const offersIndeclinable = options.some(({ choices }) => choices.some(choice => choice.value === 'indeclinable'));
   const changeRows = (rows: MorphologyEntry[]) =>
     onChange({ field: { ...field, entries: rows }, answer: serializeEntries(rows, steps, partOfSpeech, format) });
   const baseId = useId();
   const fieldRef = useRef<HTMLFieldSetElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const wasDisabledRef = useRef(false);
+  const lastPrompt = useRef({ questionId, disabled });
   const focusAddedEntry = useRef(false);
   useEffect(() => {
     if (focusAddedEntry.current) {
@@ -64,13 +78,14 @@ export function MorphologyEntryField({ field, previous, onChange, onSubmit, prac
   }, [entries.length]);
   const hasCheck = onSubmit !== undefined;
 
-  // In the player, return focus to the first dropdown when the field is enabled again, as the text input does.
+  // Test advancement can finish in one render without an intermediate disabled state.
   useEffect(() => {
-    if (hasCheck && wasDisabledRef.current && !disabled) {
+    const last = lastPrompt.current;
+    if (hasCheck && !disabled && (last.questionId !== questionId || last.disabled)) {
       fieldRef.current?.querySelector<HTMLSelectElement>('select:not(:disabled)')?.focus();
     }
-    wasDisabledRef.current = !!disabled;
-  }, [disabled, hasCheck]);
+    lastPrompt.current = { questionId, disabled };
+  }, [disabled, hasCheck, questionId]);
 
   const update = (index: number, step: FormIdentificationStep, value: string) =>
     changeRows(entries.map((entry, i) => (i === index ? changeEntry(entry, step, value, partOfSpeech) : entry)));
@@ -90,10 +105,17 @@ export function MorphologyEntryField({ field, previous, onChange, onSubmit, prac
         <legend className="sr-only">Identify {steps.map(formatLabel).join(', ')}</legend>
         {instruction && (
           <p id={`${baseId}-description`} className="!mt-0 text-xs text-slate-500">
-            {instruction}
+            {instruction} {showScoringNote && REQUIRE_ALL_SCORING_NOTE}
+          </p>
+        )}
+        {offersIndeclinable && (
+          <p className="!mt-1 text-xs text-slate-600">
+            Choose Indeclinable for forms that do not change with case or number.
           </p>
         )}
         {entries.map((entry, index) => {
+          const linked = format === 'all-readings' && index < linkedRows;
+          const action = linked ? 'Clear' : 'Remove';
           const entryLabel = `Entry ${index + 1}`;
           const invariantLabel = entry.invariantStep ? formatLabel(entry.invariantStep) : '';
           const lockedSteps = steps.filter(step => isEntryFieldLocked(entry, step, partOfSpeech));
@@ -104,18 +126,6 @@ export function MorphologyEntryField({ field, previous, onChange, onSubmit, prac
                 <legend className="float-left mb-2 flex h-6 items-center text-xs font-semibold uppercase tracking-wide text-slate-600">
                   {entryLabel}
                 </legend>
-              )}
-              {entries.length > 1 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="absolute right-1.5 top-2 h-8 gap-1 px-2 font-sans text-xs text-slate-600 hover:bg-red-50 hover:text-roman-red"
-                  aria-label={`Remove entry ${index + 1}`}
-                  onClick={() => remove(index)}>
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  Remove
-                </Button>
               )}
               {previous.length > 0 && (
                 <div className="clear-left mb-2 flex flex-wrap gap-x-3 text-sm text-slate-600">
@@ -177,6 +187,24 @@ export function MorphologyEntryField({ field, previous, onChange, onSubmit, prac
                     {listFormat.format(lockedSteps.map(formatLabel))}.
                   </span>
                 </p>
+              )}
+              {entries.length > 1 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="absolute right-1.5 top-2 h-8 gap-1 px-2 font-sans text-xs text-slate-600 hover:bg-red-50 hover:text-roman-red"
+                  aria-label={`${action} entry ${index + 1}`}
+                  disabled={linked && !entry.values[steps[0]]}
+                  onClick={event => {
+                    if (!linked) return remove(index);
+                    // Require All asks one field at a time. Leave the other rows in place.
+                    update(index, steps[0], '');
+                    event.currentTarget.closest('fieldset')?.querySelector('select')?.focus();
+                  }}>
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  {action}
+                </Button>
               )}
             </fieldset>
           );

@@ -32,7 +32,7 @@ import { narrowFormIdentificationItem, type ResolvedFormIdentificationItem } fro
 import { gradeExercisePercentage } from '@/src/lib/tests/grading';
 import { MISSED_ANSWER_PROGRESSION_DELAY } from '@/src/utils/feedbackDefaults';
 import { revealsHintOrAnswer } from '@/src/utils/feedbackVisibility';
-import { openMorphologyAnswer, previousStepAnswers, type MorphologyDraft } from '@/src/lib/morphology/entries';
+import { openMorphologyAnswer, stepContext, type MorphologyDraft } from '@/src/lib/morphology/entries';
 import { MorphologyEntryField } from './morphology-entry-field';
 import { MorphologyReadings } from './morphology-readings';
 
@@ -134,7 +134,8 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     );
   }
 
-  const previous = previousStepAnswers(items, itemIndex, submittedAnswers);
+  const context = stepContext(items, itemIndex, submittedAnswers);
+  const { previous } = context;
   const previousSlots = previous.map(({ values }) => values);
   // Practice advances only on a correct step. A retry already clears the entire word.
   const prompt = items[itemIndex];
@@ -145,7 +146,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
   const correctAnswer =
     'correctAnswerDisplay' in currentItem ? currentItem.correctAnswerDisplay : currentItem.correctAnswer;
   const { answer: answerToSubmit, field } =
-    draft ?? openMorphologyAnswer(currentItem, submittedAnswers[currentItem.id] ?? '', format, previous);
+    draft ?? openMorphologyAnswer(currentItem, submittedAnswers[currentItem.id] ?? '', format);
 
   const typedHint = !field ? typedAnswerHint(format) : null;
   let feedbackAnswer: React.ReactNode = correctAnswer;
@@ -307,8 +308,9 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
 
           {field ? (
             <MorphologyEntryField
+              questionId={currentItem.id}
               field={field}
-              previous={previous}
+              context={context}
               practice={!testAnswerMode}
               onChange={updateDraft}
               onSubmit={handleSubmit}

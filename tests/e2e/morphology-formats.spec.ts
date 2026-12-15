@@ -87,6 +87,12 @@ async function startRosae(page: Page, mode: (typeof formats)[number]) {
   await page.getByRole('button', { name: 'Start Test', exact: true }).click();
 }
 
+async function openRosaeReview(page: Page) {
+  await page.getByRole('link', { name: 'Review answers' }).click();
+  const toggle = page.getByRole('button', { name: /Exercise 1: noun/i });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
 test('submitted step-by-step review explains why genitive plural was rejected for rosae', async ({
   page,
 }, testInfo) => {
@@ -98,9 +104,7 @@ test('submitted step-by-step review explains why genitive plural was rejected fo
   await check.click();
   await submitCurrentTest(page);
   await expect(page.getByText('1 / 2 points', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Review answers' }).click();
-  const toggle = page.getByRole('button', { name: /Exercise 1: noun/i });
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await openRosaeReview(page);
   const number = page.getByText('rosa — number', { exact: true }).locator('..');
   await expect(number).toContainText('Incorrect');
   const accepted = number.getByText('Accepted answers:', { exact: true }).locator('..');
@@ -121,11 +125,17 @@ test('Require All carries the student’s own dropdown order into the next step 
   await expect(check).toBeEnabled();
   await page.getByRole('button', { name: 'Add entry' }).click();
   await fields.nth(1).selectOption('genitive');
-  await check.click();
+  await check.press('Enter');
+  await expect(fields.first()).toBeFocused();
   await expect(page.getByRole('group', { name: 'Entry 1' })).toContainText('Case: Nominative');
   await expect(page.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
   await fields.first().selectOption('plural');
   await fields.nth(1).selectOption('plural');
+  await page.getByRole('button', { name: 'Clear entry 1' }).click();
+  await expect(fields.first()).toHaveValue('');
+  await expect(fields.nth(1)).toHaveValue('plural');
+  await expect(page.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
+  await fields.first().selectOption('plural');
   await expect(page.getByText(/Duplicate entries/)).toHaveCount(0);
   await check.click();
   await expect(answerSaveStatus(page)).toContainText('Answers saved.');
@@ -137,8 +147,48 @@ test('Require All carries the student’s own dropdown order into the next step 
   const numbers = review.getByRole('group', { name: 'Identify Number' });
   await expect(numbers.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Genitive');
   await numbers.getByRole('combobox').nth(1).selectOption('singular');
+  await numbers.getByRole('button', { name: 'Clear entry 1' }).click();
+  await expect(numbers.getByRole('combobox').nth(1)).toHaveValue('singular');
+  await numbers.getByRole('combobox').first().selectOption('plural');
   await submitCurrentTest(page);
   await expect(page.getByText('2 / 2 points', { exact: true })).toBeVisible();
+  await openRosaeReview(page);
+  await expect(page.getByText('Nominative; Genitive', { exact: true })).toBeVisible();
+  await expect(page.getByText('Plural; Singular', { exact: true })).toBeVisible();
+});
+
+test('a cleared number stays blank after reload and earns three quarters in Require All', async ({
+  page,
+}, testInfo) => {
+  await startRosae(page, 'require-all');
+  const fields = page.getByRole('combobox');
+  const check = page.getByRole('button', { name: 'Check', exact: true });
+  await fields.first().selectOption('genitive');
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await fields.nth(1).selectOption('nominative');
+  await check.press('Enter');
+  await expect(fields.first()).toBeFocused();
+  await fields.first().selectOption('singular');
+  await fields.nth(1).selectOption('plural');
+  await page.getByRole('button', { name: 'Clear entry 1' }).click();
+  await expect(fields.first()).toBeFocused();
+  await check.click();
+  await expect(answerSaveStatus(page)).toContainText('Answers saved.');
+  await page.reload();
+  await page.getByRole('button', { name: 'Continue Test', exact: true }).click();
+  await page.getByRole('button', { name: 'Review section', exact: true }).click();
+  const numbers = page.getByTestId('section-answer-review').getByRole('group', { name: 'Identify Number' });
+  await expect(numbers.getByRole('combobox').first()).toHaveValue('');
+  await expect(numbers.getByRole('combobox').nth(1)).toHaveValue('plural');
+  await expect(numbers.getByRole('group', { name: 'Entry 2' })).toContainText('Case: Nominative');
+  await submitCurrentTest(page);
+  await expect(page.getByText('1.5 / 2 points', { exact: true })).toBeVisible();
+  await openRosaeReview(page);
+  await expect(page.getByText('—; plural (1 of 2 answers)', { exact: true })).toBeVisible();
+  await expect(page.getByText('Singular; Plural', { exact: true })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  await (await download).saveAs(testInfo.outputPath('cleared.pdf'));
 });
 
 test('two readings survive test resume and can be edited in section review', async ({ page }, testInfo) => {
@@ -171,3 +221,52 @@ test('two readings survive test resume and can be edited in section review', asy
   await submitCurrentTest(page);
   await expect(page.getByText('2 / 2 points', { exact: true })).toBeVisible();
 });
+
+for (const scenario of [
+  { title: 'one complete reading', cases: ['genitive'], numbers: ['singular'], points: 1 },
+  {
+    title: 'a third case only',
+    cases: ['genitive', 'nominative', 'ablative'],
+    numbers: ['singular', 'plural'],
+    points: 1,
+  },
+  {
+    title: 'an extra answer on both steps',
+    cases: ['genitive', 'nominative', 'ablative'],
+    numbers: ['singular', 'plural', 'singular'],
+    points: 0,
+  },
+]) {
+  test(`Require All scores ${scenario.title} for rosae`, async ({ page }) => {
+    await startRosae(page, 'require-all');
+    const fields = page.getByRole('combobox');
+    const check = page.getByRole('button', { name: 'Check', exact: true });
+    await expect(page.getByText(/Extra answers score zero/)).toBeVisible();
+    for (const [index, value] of scenario.cases.entries()) {
+      if (index) await page.getByRole('button', { name: 'Add entry' }).click();
+      await fields.nth(index).selectOption(value);
+    }
+    await check.click();
+    await expect(fields.first()).toBeFocused();
+    for (const [index, value] of scenario.numbers.entries()) await fields.nth(index).selectOption(value);
+    await check.click();
+    await submitCurrentTest(page);
+    await expect(page.getByText(`${scenario.points} / 2 points`, { exact: true })).toBeVisible();
+    await openRosaeReview(page);
+    for (const [step, values] of [
+      ['case', scenario.cases],
+      ['number', scenario.numbers],
+    ] as const) {
+      const row = page.getByText('rosa — ' + step, { exact: true }).locator('..');
+      if (values.length > 2) {
+        await expect(row).toContainText('too many answers');
+        await expect(row).toContainText('0 / 1 points');
+      } else if (values.length === 1) {
+        await expect(row).toContainText('Partly correct');
+        await expect(row).toContainText('0.5 / 1 points');
+      } else {
+        await expect(row).toContainText('1 / 1 points');
+      }
+    }
+  });
+}

@@ -1,6 +1,6 @@
 import { FINITE_MOODS, VERB_FORM_KINDS } from './verb-forms';
 import { invariantFields } from './invariant';
-import type { MorphologyResponseFormat } from './response-format';
+import { splitStepAnswer, type MorphologyResponseFormat } from './response-format';
 import {
   AdjectiveDeclensionSchema,
   CaseSchema,
@@ -165,45 +165,53 @@ export interface MorphologyDraft {
 
 const entryStepsSchema = FormIdentificationStepSchema.array().min(1);
 
-export interface PreviousStep {
-  step: string;
-  values: string[];
+export interface StepContext {
+  previous: { step: string; values: string[] }[];
+  linkedRows: number;
 }
 
-/** Reconstruct context from the student's answers, never from paths or the expected count. */
-export function previousStepAnswers(
+/** A row belongs to the same reading across all steps for this word. Review
+ * can revisit earlier steps, so later saved answers also reserve positions.
+ * Only the student's own entries determine how many rows to show. */
+export function stepContext(
   items: { id?: string; wordId?: string; step?: string }[],
   index: number,
   answers: Record<string, string>
-): PreviousStep[] {
+): StepContext {
   const { wordId, step } = items[index];
-  if (!wordId || !step) return [];
-  const previous: PreviousStep[] = [];
-  for (let i = index - 1; i >= 0 && items[i].wordId === wordId; i--) {
+  const context: StepContext = { previous: [], linkedRows: 0 };
+  if (!wordId || !step) return context;
+
+  let first = index;
+  while (first > 0 && items[first - 1].wordId === wordId) first--;
+  for (let i = first; i < items.length && items[i].wordId === wordId; i++) {
     const item = items[i];
-    if (item.step && item.id && answers[item.id]) {
-      previous.unshift({ step: item.step, values: answers[item.id].split(';').map(value => value.trim()) });
-    }
+    if (i === index || !item.id || !item.step || !answers[item.id]) continue;
+    const values = splitStepAnswer(answers[item.id]);
+    context.linkedRows = Math.max(context.linkedRows, values.length);
+    if (i < index) context.previous.push({ step: item.step, values });
   }
-  return previous;
+  return context;
+}
+
+/** Pad only for display. A blank row contributes no guess until the student fills it. */
+export function visibleEntries(field: EntryDraft, linkedRows: number): MorphologyEntry[] {
+  const { entries, format } = field;
+  if (format !== 'all-readings' || entries.length >= linkedRows) return entries;
+  return Array.from({ length: linkedRows }, (_, i) => entries[i] ?? { values: {} });
 }
 
 /** Decide once, on open. Editing a legacy text response must never switch controls mid-keystroke. */
 export function openMorphologyAnswer(
   prompt: { entryPartOfSpeech?: unknown; steps?: unknown; step?: unknown },
   answer: string,
-  format: MorphologyResponseFormat,
-  previous: PreviousStep[]
+  format: MorphologyResponseFormat
 ): MorphologyDraft {
   const pos = EntryPartOfSpeechSchema.safeParse(prompt.entryPartOfSpeech);
   const steps = entryStepsSchema.safeParse(format === 'single-field' ? prompt.steps : [prompt.step]);
   if (!pos.success || !steps.success) return { answer };
   const entries = restoreEntries(answer, steps.data, pos.data, format);
   if (!entries) return { answer };
-  if (format === 'all-readings' && !answer && previous.length) {
-    // Carry the student's own row order forward, even if they submitted too many or too few.
-    while (entries.length < previous[0].values.length) entries.push({ values: {} });
-  }
   return { answer, field: { format, entries, steps: steps.data, partOfSpeech: pos.data } };
 }
 

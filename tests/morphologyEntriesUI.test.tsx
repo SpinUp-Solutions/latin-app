@@ -472,6 +472,55 @@ describe('step-by-step dropdowns', () => {
     }
   );
 
+  it('focuses the next dropdown, clears a linked number in place and preserves its partner on submit', () => {
+    const onAnswer = jest.fn();
+    render(<Morphology {...steps(true, 'singular')} runtimeMode="test" onAnswer={onAnswer} />);
+    choose(1, 'Case', 'nominative');
+    addEntry();
+    choose(2, 'Case', 'accusative');
+    screen.getByRole('button', { name: 'Check' }).focus();
+    check();
+    expect(entry(1).getByLabelText('Number')).toHaveFocus();
+    choose(1, 'Number', 'singular');
+    choose(2, 'Number', 'plural');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear entry 1' }));
+    expect(entry(1).getByLabelText('Number')).toHaveFocus();
+    expect(entry(1).getByLabelText('Number')).toHaveValue('');
+    expect(entry(2).getByText('Case: Accusative')).toBeVisible();
+    expect(entry(2).getByLabelText('Number')).toHaveValue('plural');
+    addEntry();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove entry 3' }));
+    check();
+    expect(onAnswer).toHaveBeenLastCalledWith({
+      type: 'generated-form-identification',
+      answers: { 'res-case': 'nominative; accusative', 'res-number': '; plural' },
+    });
+  });
+
+  it('restores a trailing blank from the earlier answers and keeps the middle gap stable', () => {
+    const onAnswer = jest.fn();
+    render(
+      <Morphology
+        {...steps(true)}
+        runtimeMode="test"
+        initialAnswer={{
+          type: 'generated-form-identification',
+          answers: { 'res-case': 'accusative; nominative; vocative', 'res-number': 'plural; singular' },
+        }}
+        onAnswer={onAnswer}
+      />
+    );
+    expect(entry(3).getByLabelText('Number')).toHaveValue('');
+    choose(3, 'Number', 'plural');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear entry 2' }));
+    expect(entry(3).getByText('Case: Vocative')).toBeVisible();
+    check();
+    expect(onAnswer).toHaveBeenLastCalledWith({
+      type: 'generated-form-identification',
+      answers: { 'res-case': 'accusative; nominative; vocative', 'res-number': 'plural; ; plural' },
+    });
+  });
+
   it('restores a gap without shifting a later selection to another reading', () => {
     const onAnswer = jest.fn();
     render(
@@ -529,7 +578,7 @@ describe('teacher preview', () => {
   });
 });
 
-const reviewDelivery = (prompts: object[]): StudentTestDelivery =>
+const reviewDelivery = (prompts: object[], requireAll: boolean): StudentTestDelivery =>
   ({
     versionId: 'v1',
     pages: [
@@ -544,7 +593,7 @@ const reviewDelivery = (prompts: object[]): StudentTestDelivery =>
             instructions: '',
             maxPoints: 10,
             feedbackConfig: { escalationLevels: [] },
-            data: { mode: 'single-field' },
+            data: requireAll ? { mode: 'step-by-step', requireAllPrimaryAnswers: true } : { mode: 'single-field' },
           },
         ],
       },
@@ -569,10 +618,12 @@ const reviewPrompt = (id: string, overrides: object = {}) => ({
 
 function Review({
   prompts,
+  requireAll = false,
   initial = {},
   changed = jest.fn(),
 }: {
   prompts: object[];
+  requireAll?: boolean;
   initial?: Record<string, string>;
   changed?: jest.Mock;
 }) {
@@ -581,7 +632,7 @@ function Review({
   });
   return (
     <SectionAnswerReview
-      delivery={reviewDelivery(prompts)}
+      delivery={reviewDelivery(prompts, requireAll)}
       answers={answers}
       onAnswer={event => {
         changed(event);
@@ -594,6 +645,40 @@ function Review({
 const reviewField = (label: string) => within(screen.getByRole('group', { name: label }));
 
 describe('section review dropdown entries', () => {
+  it('protects linked positions in both directions as the student edits earlier steps', () => {
+    const changed = jest.fn();
+    const prompts = ['case', 'number'].map(step => reviewPrompt(step, { wordId: 'rosae', step }));
+    render(
+      <Review
+        requireAll
+        prompts={prompts}
+        initial={{ case: 'genitive; nominative', number: 'singular; plural' }}
+        changed={changed}
+      />
+    );
+    const cases = reviewField('Identify Case');
+    const numbers = reviewField('Identify Number');
+    fireEvent.click(cases.getByRole('button', { name: 'Clear entry 1' }));
+    expect(changed).toHaveBeenLastCalledWith({
+      exerciseId: 'exercise',
+      answer: { type: 'generated-form-identification', answers: { case: '; nominative', number: 'singular; plural' } },
+    });
+    expect(numbers.getByText('Case: Nominative').closest('fieldset')).toHaveTextContent('Entry 2');
+    fireEvent.change(cases.getAllByLabelText('Case')[0], { target: { value: 'genitive' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add entry' })[0]);
+    fireEvent.change(cases.getAllByLabelText('Case')[2], { target: { value: 'dative' } });
+    expect(numbers.getAllByLabelText('Number')[2]).toHaveValue('');
+    fireEvent.change(numbers.getAllByLabelText('Number')[2], { target: { value: 'singular' } });
+    fireEvent.click(numbers.getByRole('button', { name: 'Clear entry 2' }));
+    expect(changed).toHaveBeenLastCalledWith({
+      exerciseId: 'exercise',
+      answer: {
+        type: 'generated-form-identification',
+        answers: { case: 'genitive; nominative; dative', number: 'singular; ; singular' },
+      },
+    });
+  });
+
   it('saves each selection without Check and ignores the count on old prompts', () => {
     const changed = jest.fn();
     render(<Review prompts={[reviewPrompt('a')]} changed={changed} />);

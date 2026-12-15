@@ -13,6 +13,7 @@ import { AudioUploadSection } from './AudioUploadSection';
 import { WordSourceSection } from './WordSourceSection';
 import { MultiParadigmConfigSection } from './MultiParadigmConfigSection';
 import { useFormIdentificationEditor } from '@/src/hooks/useFormIdentificationEditor';
+import { REQUIRE_ALL_SCORING_NOTE } from '@/src/lib/morphology/response-format';
 import { MorphologyPreview } from './MorphologyPreview';
 import { getGeneratedFormIdentificationConfigurationMessages } from '@/src/lib/morphology/configuration';
 import { AlertTriangle, Loader2 } from 'lucide-react';
@@ -126,7 +127,7 @@ const GeneratedFormIdentificationEditorView: React.FC<{
                 </Label>
               </div>
               <p className="text-xs text-gray-500 ml-6">
-                Students must enter every selected form in the same order across steps.
+                Students keep their answers in the same order across steps. {REQUIRE_ALL_SCORING_NOTE}
               </p>
             </div>
           )}

@@ -6,6 +6,7 @@ import { Badge } from '@/src/components/ui/badge';
 import { SimpleRichDisplay } from '@/src/components/ui/core/simple-rich-display';
 import { SentenceDiagramSurface } from '@/src/features/sentence-diagramming';
 import { SentenceDiagramFeedbackView } from '@/src/features/sentence-diagramming';
+import { submittedStepAnswer } from '@/src/lib/morphology/response-format';
 import { formatScorePoints } from '@/src/lib/tests/formatting';
 import { cn } from '@/src/lib/utils';
 import type { ReviewPartPoints, TestResultReviewExerciseItem } from '@/src/types/test-results';
@@ -588,7 +589,8 @@ const GeneratedFormIdentificationExerciseReview = ({
       {item.answerKey.items.map((keyItem, index) => {
         const result = item.itemResults.answers[index];
         const submitted = item.studentAnswer?.type === item.type ? item.studentAnswer.answers[keyItem.id] : undefined;
-        const value = result?.value ?? submitted ?? '';
+        const answer = result?.value ?? submitted ?? '';
+        const value = 'expectedAnswerCount' in keyItem ? submittedStepAnswer(answer, keyItem.expectedAnswerCount) : answer;
         const stepLabel = 'step' in keyItem ? keyItem.step : keyItem.steps.join(' · ');
         const accepted = 'acceptedAnswers' in keyItem ? keyItem.acceptedAnswers : null;
         return (

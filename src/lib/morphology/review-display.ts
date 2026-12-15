@@ -1,11 +1,13 @@
 import type {
+  FormIdentificationItem,
   MultiAnswerFormIdentificationItem,
   SingleFieldFormIdentificationItem,
 } from '@/src/types/exercises/schemas/form-identification';
-import { requiredReadings } from './answer-key';
+import { requiredReadings, type Reading } from './answer-key';
+import { getAcceptedAnswersForStep } from './answer-spellings';
 import { compactReadingSteps } from './readings';
 import { entryExamples } from './entry-eligibility';
-import { validatePartialMultiAnswerPaths } from './scoring';
+import { validatePartialMultiAnswerPaths } from './require-all';
 
 /** In practice, show the current field only, in the order established by earlier steps. */
 export function stepCorrection(item: MultiAnswerFormIdentificationItem, previous: string[][]) {
@@ -22,12 +24,36 @@ export function stepCorrection(item: MultiAnswerFormIdentificationItem, previous
   return readings.map(example).join('; ');
 }
 
-export function reviewAnswerDisplay(item: MultiAnswerFormIdentificationItem | SingleFieldFormIdentificationItem) {
+/** Show a single dropdown label when every spelling refers to Indeclinable.
+ * Keep earlier attempts' concrete alternatives when their frozen key allows them. */
+export function reviewStepKey(
+  item: FormIdentificationItem,
+  key: Pick<FormIdentificationItem, 'correctAnswer' | 'acceptedAnswers'> = item
+) {
+  if (item.entryPartOfSpeech && key.correctAnswer === 'indeclinable') {
+    const aliases = getAcceptedAnswersForStep(item.step, 'indeclinable');
+    if (key.acceptedAnswers.every(value => aliases.includes(value))) {
+      return { correctAnswer: 'Indeclinable', acceptedAnswers: ['Indeclinable'] };
+    }
+  }
+  return key;
+}
+
+export function reviewAnswerDisplay(
+  item: MultiAnswerFormIdentificationItem | SingleFieldFormIdentificationItem,
+  orderedReadings?: Reading[]
+) {
   const stepByStep = 'step' in item;
   const steps = stepByStep && !item.readingAlternatives ? [item.step] : item.steps;
   const example = item.entryPartOfSpeech ? entryExamples(item.entryPartOfSpeech, steps, stepByStep) : null;
   if (!example && !item.readingAlternatives) return item.correctAnswerDisplay;
-  const readings = requiredReadings(item).map(slot => {
+  // Show the same case/number pairs used for scoring, in the student's order.
+  // Legacy items with several alternatives still show every accepted option.
+  const slots =
+    stepByStep && orderedReadings && !item.readingAlternatives
+      ? orderedReadings.map(path => [path])
+      : requiredReadings(item);
+  const readings = slots.map(slot => {
     const options = slot.map(
       path =>
         example?.(path) ??

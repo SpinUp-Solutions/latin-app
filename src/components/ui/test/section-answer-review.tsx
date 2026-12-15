@@ -20,7 +20,7 @@ import { formatLabel } from '@/src/utils/label-formatter';
 import { ClipboardList } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { cn } from '@/src/lib/utils';
-import { openMorphologyAnswer, previousStepAnswers, type PreviousStep } from '@/src/lib/morphology/entries';
+import { openMorphologyAnswer, stepContext, type StepContext } from '@/src/lib/morphology/entries';
 import {
   morphologyResponseFormat,
   typedAnswerHint,
@@ -88,18 +88,18 @@ function MorphologyAnswerField({
   item,
   value,
   format,
-  previous,
+  context,
   onChange,
 }: {
   item: z.infer<typeof generatedPromptSchema>;
   value: string;
   format: MorphologyResponseFormat;
-  previous: PreviousStep[];
+  context: StepContext;
   onChange: (value: string) => void;
 }) {
-  const [draft, setDraft] = React.useState(() => openMorphologyAnswer(item, value, format, previous));
+  const [draft, setDraft] = React.useState(() => openMorphologyAnswer(item, value, format));
   if (value !== draft.answer) {
-    setDraft(openMorphologyAnswer(item, value, format, previous));
+    setDraft(openMorphologyAnswer(item, value, format));
     return null;
   }
   if (!draft.field) {
@@ -123,7 +123,7 @@ function MorphologyAnswerField({
     <div className="space-y-2.5">
       <MorphologyEntryField
         field={draft.field}
-        previous={previous}
+        context={context}
         onChange={next => {
           setDraft(next);
           if (next.answer !== value) onChange(next.answer);
@@ -223,7 +223,7 @@ function ExerciseAnswers({
                 <MorphologyAnswerField
                   item={item}
                   format={format}
-                  previous={previousStepAnswers(prompts, index, values)}
+                  context={stepContext(prompts, index, values)}
                   value={values[id] ?? ''}
                   onChange={change}
                 />

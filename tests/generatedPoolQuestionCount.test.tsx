@@ -334,7 +334,7 @@ describe('saved pool count compatibility', () => {
   });
 });
 
-it('previews one required indeclinable reading and the optional case reading', () => {
+it('previews only Indeclinable and the separately requested noun gender', () => {
   mockEditingContent = {
     ...formExercise,
     data: {
@@ -358,10 +358,6 @@ it('previews one required indeclinable reading and the optional case reading', (
     ];
   mockFormPreview = { words, items: createGeneratedFormIdentificationItems(mockEditingContent as unknown as GeneratedFormIdentificationExercise, words) };
   render(<GeneratedFormIdentificationEditor />);
-  expect(screen.getByText('Answer:').parentElement).toHaveTextContent(
-    'Answer: Indeclinable, Neuter or Indeclinable (specify form), Nominative, Singular, Neuter'
-  );
-  expect(screen.getByText('Also valid (not required):').parentElement).toHaveTextContent(
-    'Indeclinable (specify form), Accusative, Singular, Neuter'
-  );
+  expect(screen.getByText('Answer:').parentElement).toHaveTextContent(/^Answer: Indeclinable, Neuter$/);
+  expect(screen.queryByText('Also valid (not required):')).not.toBeInTheDocument();
 });

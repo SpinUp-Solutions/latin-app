@@ -2,14 +2,12 @@ import type { ExerciseWordResponse } from '@/src/types/api/exercise-word-respons
 import {
   deduplicatePathsBySteps,
   enrichPathsWithSteps,
-  formPathKey,
   getAnswerableStepsForWord,
   getFallbackAnswerableStepsForWord,
 } from '@/src/lib/morphology/readings';
-import { invariantFields, isInvariantIndeclinableForm } from './invariant';
-
+import { readingForForm } from './invariant';
 import type { FormIdentificationStep } from '@/src/types/exercises/schemas/form-identification';
-import type { MorphologyAnswerKey, Reading, ReadingSlot } from './answer-key';
+import type { MorphologyAnswerKey, Reading } from './answer-key';
 
 const getPaths = (word: ExerciseWordResponse) => ({
   primary: word.primary_form_paths || (word.form_path ? [word.form_path] : []),
@@ -26,7 +24,7 @@ export function prepareMorphologyAnswerKey(
 ): MorphologyAnswerKey | null {
   const paths = getPaths(word);
   let candidateSteps = getAnswerableStepsForWord(word, configuredSteps, paths.primary);
-  const preferredPath = (word.form_path || paths.primary[0]) as Reading | undefined;
+  const preferredPath = word.form_path ?? paths.primary[0];
 
   // A selected path can be answerable even when a syncretic alternative in
   // `primary_form_paths` cannot answer any of the same questions (for example
@@ -46,23 +44,14 @@ export function prepareMorphologyAnswerKey(
   }
   if (!enrichedPrimary.length) return null;
   const enrichedOptional = enrichPathsWithSteps(paths.optional, word, steps).filter(complete);
-  const invariantValues = isInvariantIndeclinableForm(word)
-    ? Object.fromEntries(invariantFields(word.part_of_speech).map(step => [step, 'indeclinable']))
-    : null;
-  const answerPath = (path: Reading): Reading =>
-    invariantValues && (!path.degree || path.degree === 'positive') ? { ...path, ...invariantValues } : path;
 
+  // Normalize both sets before deduplication. Repeated table cells for an
+  // invariant form cannot supply extra required or optional readings.
+  const normalize = readingForForm(word);
   const seen = new Set<string>();
-  const slots = new Map<string, ReadingSlot>();
-  for (const preferred of deduplicatePathsBySteps(enrichedPrimary.map(answerPath), steps, seen)) {
-    slots.set(formPathKey(preferred, steps), { preferred, alternatives: [] });
-  }
-  for (const reading of deduplicatePathsBySteps(enrichedPrimary, steps, seen)) {
-    slots.get(formPathKey(answerPath(reading), steps))!.alternatives.push(reading);
-  }
   return {
     steps,
-    required: [...slots.values()],
-    optional: deduplicatePathsBySteps(enrichedOptional, steps, seen),
+    primaryFormPaths: deduplicatePathsBySteps(enrichedPrimary.map(normalize), steps, seen),
+    optionalFormPaths: deduplicatePathsBySteps(enrichedOptional.map(normalize), steps, seen),
   };
 }

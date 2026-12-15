@@ -118,7 +118,7 @@ export function getFallbackAnswerableStepsForWord(
   return support ? support.supportedSteps.filter(step => steps.includes(step)) : [];
 }
 
-export function formPathKey(path: Record<string, string | undefined>, steps: FormIdentificationStep[]) {
+function formPathKey(path: Record<string, string | undefined>, steps: FormIdentificationStep[]) {
   return steps.map(step => (path[step] || '').toLowerCase().trim()).join('|');
 }
 

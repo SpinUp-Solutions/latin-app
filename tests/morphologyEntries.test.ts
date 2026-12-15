@@ -139,11 +139,11 @@ it('offers accepted spelling values for domain keys whose wire spellings differ'
 it('keeps a playable text input when even an optional saved reading has an uncatalogued value', () => {
   const key: MorphologyAnswerKey = {
     steps: ['case'],
-    required: [{ preferred: { case: 'nominative' }, alternatives: [] }],
-    optional: [{ case: 'legacy-value' }],
+    primaryFormPaths: [{ case: 'nominative' }],
+    optionalFormPaths: [{ case: 'legacy-value' }],
   };
   expect(dropdownPartOfSpeech('noun', key)).toBeUndefined();
-  expect(dropdownPartOfSpeech('noun', { ...key, optional: [] })).toBe('noun');
+  expect(dropdownPartOfSpeech('noun', { ...key, optionalFormPaths: [] })).toBe('noun');
 });
 
 it('keeps old free text editable without truncating, replacing or silently normalizing the student’s guesses', () => {
@@ -201,13 +201,8 @@ it('delivers an out-of-catalogue saved noun value as a playable legacy text prom
 it('retains the text editor for a legacy mixed reading the dropdowns cannot express together', () => {
   const key: MorphologyAnswerKey = {
     steps: ['case', 'number'],
-    required: [
-      {
-        preferred: { case: 'indeclinable', number: 'plural' },
-        alternatives: [],
-      },
-    ],
-    optional: [],
+    primaryFormPaths: [{ case: 'indeclinable', number: 'plural' }],
+    optionalFormPaths: [],
   };
   expect(dropdownPartOfSpeech('adjective', key)).toBeUndefined();
 });

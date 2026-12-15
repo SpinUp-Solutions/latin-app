@@ -1,6 +1,6 @@
 import {
-  scoreSingleFieldFormIdentificationAnswer,
   scoreMultiAnswerSteps,
+  scoreSingleFieldFormIdentificationAnswer,
   validateSingleFieldFormIdentificationExercise,
 } from '@/src/lib/morphology/scoring';
 import type {
@@ -46,8 +46,18 @@ describe('Require All partial credit', () => {
     ['nom; acc', 'pl; sg', [1, 0]], // crossed case and number
     ['nom; nom', 'sg; sg', [0.5, 0.5]], // a repeated reading cannot earn both slots
     ['nom; voc', 'sg; pl', [0.5, 1]], // primary and alternative compete for the same slot
-    ['nom', 'sg', [0, 0]], // both steps omit a required answer
+    ['nom', 'sg', [0.5, 0.5]], // one complete reading out of two
+    ['nom; acc', 'sg', [1, 0.5]], // missing trailing answer
+    ['nom; acc', '; pl', [1, 0.5]], // cleared first answer
+    ['nom; acc', 'pl', [1, 0]], // a wrong number stays paired with its case
     ['nom; acc; voc', 'sg; pl', [0, 1]], // an extra guess invalidates only its own step
+    ['nom; acc', 'sg; pl; pl', [1, 0]],
+    ['nom; acc; nom', 'sg; pl; sg', [0, 0]], // even a repeat counts as an extra entry
+    ['nom; ; acc', 'sg; ; pl', [1, 1]], // the same blank position on both steps
+    ['nom; ; acc', 'sg; pl', [1, 0.5]], // a gap in only one step must preserve positions
+    ['; nom; acc', '; sg; pl', [1, 1]],
+    ['nom; acc; ', 'sg; pl; ', [1, 1]],
+    ['', '', [0, 0]],
   ] as const)('pairs %s / %s by complete readings', (cases, numbers, expected) => {
     expect(scoreMultiAnswerSteps(items, { case: cases, number: numbers })).toEqual(expected);
   });
