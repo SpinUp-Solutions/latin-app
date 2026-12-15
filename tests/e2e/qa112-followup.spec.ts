@@ -28,12 +28,16 @@ test('mock retake keeps answers when its delayed detail refresh arrives', async 
   const fetchedDetail = new Promise<void>(resolve => {
     detailArrived = resolve;
   });
-  await page.route(`**/api/mock-tests/${E2E_IDS.nudgeMock}`, async route => {
-    const response = await route.fetch();
-    detailArrived();
-    await heldDetail;
-    await route.fulfill({ response });
-  });
+  await page.route(
+    `**/api/mock-tests/${E2E_IDS.nudgeMock}`,
+    async route => {
+      const response = await route.fetch();
+      detailArrived();
+      await heldDetail;
+      await route.fulfill({ response });
+    },
+    { times: 1 }
+  );
   let startRequests = 0;
   page.on('request', request => {
     if (request.url().endsWith('/api/test-attempts/start')) startRequests++;
