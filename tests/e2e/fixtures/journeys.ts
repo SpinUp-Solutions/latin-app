@@ -17,10 +17,15 @@ export function dashboardCard(page: Page, title: string) {
     .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
 }
 
+// The Next.js compilation indicator can also expose a status while the save route loads.
+export function answerSaveStatus(page: Page) {
+  return page.getByRole('main').getByRole('status');
+}
+
 export async function recordFillAnswerAndReview(page: Page, answer: string) {
   await page.getByPlaceholder(/Type your answer/).fill(answer);
   await page.getByRole('button', { name: 'Check' }).click();
-  await expect(page.getByRole('status')).toContainText('Answers saved.');
+  await expect(answerSaveStatus(page)).toContainText('Answers saved.');
   await expect(page.getByRole('heading', { name: 'Review section', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Review section', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review section', exact: true })).toBeVisible();

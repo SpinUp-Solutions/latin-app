@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { dashboardCard, recordFillAnswerAndReview, signIn, submitCurrentTest } from './fixtures/journeys';
+import {
+  answerSaveStatus,
+  dashboardCard,
+  recordFillAnswerAndReview,
+  signIn,
+  submitCurrentTest,
+} from './fixtures/journeys';
 import { E2E_IDS, E2E_USERS, getE2EAdmin, seedAcceptanceData } from './fixtures/seed';
 import { VOCABULARY_WORDS_COLLECTION } from '@/shared/constants/firestore';
 
@@ -8,6 +14,7 @@ test.beforeEach(async () => seedAcceptanceData());
 test('mock retake keeps answers when its delayed detail refresh arrives', async ({ page }) => {
   await signIn(page, E2E_USERS.mock);
   await dashboardCard(page, 'Required-pass practice').getByRole('button', { name: 'Start Mock Test' }).click();
+  await page.waitForURL(url => url.pathname === `/test/${E2E_IDS.nudgeMock}`);
   await page.getByRole('button', { name: 'Start Mock Test', exact: true }).click();
   await recordFillAnswerAndReview(page, 'love');
   await submitCurrentTest(page);
@@ -36,7 +43,7 @@ test('mock retake keeps answers when its delayed detail refresh arrives', async 
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await fetchedDetail;
   releaseDetail();
-  await expect(page.getByRole('status')).toContainText('Answers saved.');
+  await expect(answerSaveStatus(page)).toContainText('Answers saved.');
   await page.getByRole('button', { name: 'Review section', exact: true }).click();
   await expect(page.getByRole('textbox')).toHaveValue('my retake answer');
   expect(startRequests).toBe(1);

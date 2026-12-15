@@ -3,7 +3,7 @@ import { TEST_VERSIONS_COLLECTION, VOCABULARY_WORDS_COLLECTION } from '@/shared/
 import { getTestVersionSummaryFields } from '@/src/lib/tests/domain';
 import { examples, formats, morphologyFixture } from '../helpers/morphologyExamples';
 import { E2E_IDS, E2E_USERS, getE2EAdmin, seedAcceptanceData } from './fixtures/seed';
-import { signIn, submitCurrentTest } from './fixtures/journeys';
+import { answerSaveStatus, signIn, submitCurrentTest } from './fixtures/journeys';
 
 for (const mode of formats) {
   test(`students can identify every paradigm and verb form in ${mode}`, async ({ page }) => {
@@ -128,7 +128,7 @@ test('Require All carries the student’s own dropdown order into the next step 
   await fields.nth(1).selectOption('plural');
   await expect(page.getByText(/Duplicate entries/)).toHaveCount(0);
   await check.click();
-  await expect(page.getByRole('status')).toContainText('Answers saved.');
+  await expect(answerSaveStatus(page)).toContainText('Answers saved.');
   await page.reload();
   await page.getByRole('button', { name: /Continue Test/, exact: true }).click();
   await page.getByRole('button', { name: 'Review section', exact: true }).click();
@@ -152,7 +152,7 @@ test('two readings survive test resume and can be edited in section review', asy
   await fields.nth(2).selectOption('nominative');
   await fields.nth(3).selectOption('singular');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Answers saved.');
+  await expect(answerSaveStatus(page)).toContainText('Answers saved.');
   await page.reload();
   await page.getByRole('button', { name: /Continue Test/, exact: true }).click();
   await page.getByRole('button', { name: 'Review section', exact: true }).click();
