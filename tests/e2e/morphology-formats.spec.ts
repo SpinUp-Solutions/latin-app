@@ -59,10 +59,11 @@ for (const mode of formats) {
             await expect(select).toBeFocused();
             await page.keyboard.type(part);
             await page.keyboard.press('Enter');
+            await expect(select).toBeFocused();
           } else {
             await pickOption(select, part === '1st' ? 'first' : part);
-            await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
           }
+          await page.getByRole('button', { name: 'Check', exact: true }).nth(index).click();
         }
       }
     }
@@ -102,7 +103,7 @@ async function openRosaeReview(page: Page) {
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 }
 
-test('typing filters options and Enter grades both readings without a mouse', async ({ page }) => {
+test('typing filters options and Enter leaves both readings editable until Check', async ({ page }) => {
   await startRosae(page, 'single-field');
   const fields = page.getByRole('combobox');
   await fields.first().click();
@@ -124,6 +125,11 @@ test('typing filters options and Enter grades both readings without a mouse', as
   await page.keyboard.press('Enter');
   await page.keyboard.type('pl');
   await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(fields.nth(3)).toBeFocused();
+  await expect(fields.nth(3)).toHaveValue('Plural');
+  await expect(fields.first()).toBeEditable();
+  await page.getByRole('button', { name: 'Check', exact: true }).press('Space');
   await expect(answerSaveStatus(page)).toContainText('Answers saved.');
   await submitCurrentTest(page);
   await expect(page.getByText('2 / 2 points', { exact: true })).toBeVisible();
@@ -133,15 +139,20 @@ test('Enter follows the linked rows and advances through review on a narrow scre
   await page.setViewportSize({ width: 390, height: 844 });
   await startRosae(page, 'require-all');
   await page.getByRole('combobox').click();
-  for (const [value, key] of [
-    ['nom', 'Shift+Enter'],
-    ['gen', 'Enter'],
-    ['pl', 'Enter'],
-    ['sg', 'Enter'],
-  ]) {
-    await page.keyboard.type(value);
-    await page.keyboard.press(key);
-  }
+  const check = page.getByRole('button', { name: 'Check', exact: true });
+  const second = page.getByRole('combobox').nth(1);
+  await page.keyboard.type('nom');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('gen');
+  await page.keyboard.press('Enter');
+  await expect(second).toBeFocused();
+  await check.click();
+  await page.keyboard.type('pl');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('sg');
+  await page.keyboard.press('Enter');
+  await expect(second).toBeFocused();
+  await check.click();
   await expect(answerSaveStatus(page)).toContainText('Answers saved.');
   await page.getByRole('button', { name: 'Review section', exact: true }).click();
   const inputs = page.getByTestId('section-answer-review').getByRole('combobox');

@@ -145,7 +145,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
       : prompt;
   const correctAnswer =
     'correctAnswerDisplay' in currentItem ? currentItem.correctAnswerDisplay : currentItem.correctAnswer;
-  const { answer: answerToSubmit, field } =
+  const { answer, field } =
     draft ?? openMorphologyAnswer(currentItem, submittedAnswers[currentItem.id] ?? '', format);
 
   const typedHint = !field ? typedAnswerHint(format) : null;
@@ -159,7 +159,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     }
   }
   const updateDraft = (next: MorphologyDraft) => {
-    if (isCorrect === false && next.answer !== answerToSubmit) clearFeedback();
+    if (isCorrect === false && next.answer !== answer) clearFeedback();
     setDraft(next);
   };
 
@@ -172,7 +172,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     resetExercise();
   };
 
-  const handleSubmit = (answer = answerToSubmit) => {
+  const handleSubmit = () => {
     if (isProcessing || resetRequired || !answer.trim()) return;
     const nextAnswers = { ...submittedAnswers, [currentItem.id]: answer };
     setSubmittedAnswers(nextAnswers);
@@ -334,7 +334,8 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
                 ))}
               </div>
               <ExerciseInput
-                value={answerToSubmit}
+                submitOnEnter={false}
+                value={answer}
                 onChange={answer => updateDraft({ answer })}
                 onSubmit={handleSubmit}
                 placeholder={

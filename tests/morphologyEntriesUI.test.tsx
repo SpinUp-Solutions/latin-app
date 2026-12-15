@@ -72,7 +72,7 @@ function typeAndEnter(input: HTMLElement, value: string, shiftKey = false) {
 }
 
 describe('keyboard entry', () => {
-  it('lets students move the highlight and checks the chosen answer on the final field exactly once', () => {
+  it('accepts Enter on the last field but waits for an explicit Check before advancing', () => {
     const onAnswer = jest.fn();
     render(
       <Morphology
@@ -94,6 +94,11 @@ describe('keyboard entry', () => {
     expect(number).toHaveFocus();
     expect(onAnswer).not.toHaveBeenCalled();
     typeAndEnter(number, 'SG');
+    fireEvent.keyDown(number, { key: 'Enter' });
+    expect(number).toHaveValue('Singular');
+    expect(number).toHaveFocus();
+    expect(onAnswer).not.toHaveBeenCalled();
+    check();
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(onAnswer).toHaveBeenCalledWith({
       type: 'generated-form-identification',
@@ -117,6 +122,8 @@ describe('keyboard entry', () => {
     expect(entry(1).getByLabelText('Number')).toBeDisabled();
     expect(entry(1).getByLabelText('Gender')).toHaveFocus();
     typeAndEnter(entry(1).getByLabelText('Gender'), 'neut');
+    expect(onAnswer).not.toHaveBeenCalled();
+    check();
     expect(onAnswer).toHaveBeenCalledWith({
       type: 'generated-form-identification',
       answers: { a: 'indeclinable, indeclinable, neuter' },
@@ -139,6 +146,8 @@ describe('keyboard entry', () => {
     expect(entry(2).getByLabelText('Case')).toHaveFocus();
     typeAndEnter(entry(2).getByLabelText('Case'), 'acc');
     typeAndEnter(entry(2).getByLabelText('Number'), 'pl');
+    expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+    check();
     expect(screen.getByRole('button', { name: 'Continue' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(entry(1).getByLabelText('Case')).toHaveFocus();
@@ -232,6 +241,8 @@ describe('single-field dropdown entries', () => {
     fireEvent.change(input, { target: { value: 'nominative, plural' } });
     expect(screen.getByRole('textbox')).toHaveValue('nominative, plural');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onAnswer).toHaveBeenCalledTimes(1);
     check();
 
     expect(onAnswer).toHaveBeenLastCalledWith({

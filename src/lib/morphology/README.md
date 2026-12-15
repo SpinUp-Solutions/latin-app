@@ -12,7 +12,7 @@ Each occurrence of a word is worth one equal share of the exercise. A **reading*
 
 Students can click an option or type a name or abbreviation such as `gen`, `sg` or `pl`. The search runs against the same menu for every answer key. Only a selected option is saved. Escape cancels the search and Backspace clears a selection.
 
-Enter accepts the highlighted option and advances through editable fields in reading order, skipping locked fields. It returns to earlier gaps before checking. At the end, Enter checks the answer and Shift+Enter adds another reading in multi-entry modes. Section review saves edits without checking. Neither shortcut submits a test.
+Enter accepts the highlighted option and advances through editable fields in reading order, skipping locked fields. It returns to earlier gaps before stopping on the final field. Shift+Enter adds another reading at the end in multi-entry modes. Only an explicit press of Check grades a practice answer or records a test response, including in the legacy text editor. Section review saves edits without checking. Neither shortcut submits a test.
 
 ## Grading
 
