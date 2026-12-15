@@ -1,3 +1,4 @@
+import { pickOption } from './fixtures/morphology';
 import { test, expect, type Page } from '@playwright/test';
 import {
   VOCABULARY_POOL_COLLECTION,
@@ -100,13 +101,13 @@ test('submitted review rejects concrete readings of an invariant noun and export
   const firstEntry = page.getByRole('group', { name: 'Entry 1', exact: true }).first();
   const caseField = firstEntry.getByRole('combobox', { name: 'Case' });
   const numberField = firstEntry.getByRole('combobox', { name: 'Number' });
-  await caseField.selectOption('indeclinable');
+  await pickOption(caseField, 'indeclinable');
   await expect(numberField).toBeDisabled();
-  await expect(numberField).toHaveValue('indeclinable');
+  await expect(numberField).toHaveValue('Indeclinable');
   await firstEntry.screenshot({ path: testInfo.outputPath('invariant-entry.png') });
-  await caseField.selectOption('accusative');
+  await pickOption(caseField, 'accusative');
   await expect(numberField).toBeEnabled();
-  await numberField.selectOption('singular');
+  await pickOption(numberField, 'singular');
   await checks.first().click();
   for (const [index, values] of [
     ['indeclinable', 'indeclinable'],
@@ -116,7 +117,7 @@ test('submitted review rejects concrete readings of an invariant noun and export
     ['nominative', 'singular'],
   ].entries()) {
     for (const value of values) {
-      await inputs.nth(index + 2).selectOption(value);
+      await pickOption(inputs.nth(index + 2), value);
       await checks.nth(index + 1).click();
     }
   }

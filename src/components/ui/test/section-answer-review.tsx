@@ -484,7 +484,7 @@ export function SectionAnswerReview({
 }) {
   const page = delivery.pages[0];
   return (
-    <div className="space-y-7" data-testid="section-answer-review">
+    <div className="space-y-7" data-answer-section data-testid="section-answer-review">
       <Rich text={page.title} />
       {page.audioPath && <AudioPlayButton audioPath={page.audioPath} showLabel />}
       {page.items.map(item => {

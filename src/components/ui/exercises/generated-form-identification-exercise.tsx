@@ -172,9 +172,9 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     resetExercise();
   };
 
-  const handleSubmit = () => {
-    if (isProcessing || resetRequired || !answerToSubmit.trim()) return;
-    const nextAnswers = { ...submittedAnswers, [currentItem.id]: answerToSubmit };
+  const handleSubmit = (answer = answerToSubmit) => {
+    if (isProcessing || resetRequired || !answer.trim()) return;
+    const nextAnswers = { ...submittedAnswers, [currentItem.id]: answer };
     setSubmittedAnswers(nextAnswers);
     setIsProcessing(true);
 
@@ -185,10 +185,10 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
     }
 
     const { isCorrect: correct } = !('step' in currentItem)
-      ? validateSingleFieldFormIdentificationExercise(answerToSubmit, currentItem)
+      ? validateSingleFieldFormIdentificationExercise(answer, currentItem)
       : 'stepIndex' in currentItem
-        ? validateMultiAnswerStep(answerToSubmit, currentItem, previousSlots)
-        : validateGeneratedFormIdentificationExercise(answerToSubmit, currentItem);
+        ? validateMultiAnswerStep(answer, currentItem, previousSlots)
+        : validateGeneratedFormIdentificationExercise(answer, currentItem);
 
     if (correct) handleCorrect(isLastItem);
     else handleIncorrect();
@@ -309,6 +309,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
           {field ? (
             <MorphologyEntryField
               questionId={currentItem.id}
+              lastQuestion={isLastItem}
               field={field}
               context={context}
               practice={!testAnswerMode}
@@ -349,6 +350,7 @@ const GeneratedExerciseSession: React.FC<Props & { items: ResolvedFormIdentifica
           {/* No hint is passed: a word's definition does not help identify its form. */}
           {!testAnswerMode && (
             <FeedbackDisplay
+              focusAction={Boolean(field)}
               isCorrect={isCorrect}
               message={feedbackMessage}
               level={feedbackLevel}

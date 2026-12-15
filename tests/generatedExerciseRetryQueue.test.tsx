@@ -1,3 +1,4 @@
+import { pickOption } from './helpers/morphologyControls';
 import React, { Activity } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import Translation from '@/src/components/ui/exercises/generated-translation-exercise';
@@ -76,7 +77,7 @@ const answer = (value: string | string[]) => {
       fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
     }
     const fields = screen.getAllByRole('combobox');
-    value.forEach((selection, index) => fireEvent.change(fields[index], { target: { value: selection } }));
+    value.forEach((selection, index) => pickOption(fields[index], selection));
   }
   fireEvent.click(screen.getByRole('button', { name: 'Check' }));
 };

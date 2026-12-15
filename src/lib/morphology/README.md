@@ -8,6 +8,12 @@ Each occurrence of a word is worth one equal share of the exercise. A **reading*
 - Apply this rule to both selected and unselected cells before deduplication in `prepare.ts`. Preserve genuinely inflected forms such as *nihilī*, *mīlia* and comparative *nēquior*. In simultaneous fields, “Indeclinable (specify form)” lets students identify the lexical declension of a declined form without locking its other fields.
 - `answer-key.ts` uses the resolved item fields directly. Older frozen keys can include alternative readings for a single required answer. Honor those keys when resuming an existing attempt. Submitted results retain their saved marks.
 
+## Keyboard entry
+
+Students can click an option or type a name or abbreviation such as `gen`, `sg` or `pl`. The search runs against the same menu for every answer key. Only a selected option is saved. Escape cancels the search and Backspace clears a selection.
+
+Enter accepts the highlighted option and advances through editable fields in reading order, skipping locked fields. It returns to earlier gaps before checking. At the end, Enter checks the answer and Shift+Enter adds another reading in multi-entry modes. Section review saves edits without checking. Neither shortcut submits a test.
+
 ## Grading
 
 For *rosae*, assume the teacher selected genitive singular and nominative plural. Dative singular is a valid unselected reading.

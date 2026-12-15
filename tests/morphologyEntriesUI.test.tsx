@@ -1,3 +1,4 @@
+import { pickOption } from './helpers/morphologyControls';
 import React, { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import Morphology from '@/src/components/ui/exercises/generated-form-identification-exercise';
@@ -58,13 +59,92 @@ const nounItem = (id: string, overrides: Partial<SingleFieldFormIdentificationIt
   }) satisfies SingleFieldFormIdentificationItem;
 
 const entry = (index: number) => within(screen.getByRole('group', { name: `Entry ${index}` }));
-const choose = (index: number, field: string, value: string) =>
-  fireEvent.change(entry(index).getByLabelText(field), { target: { value } });
+const choose = (index: number, field: string, value: string) => pickOption(entry(index).getByLabelText(field), value);
 const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check' }));
 const addEntry = () => fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
 const entryGroups = () => screen.queryAllByRole('group', { name: /^Entry \d+$/ });
 
 afterEach(cleanup);
+
+function typeAndEnter(input: HTMLElement, value: string, shiftKey = false) {
+  fireEvent.change(input, { target: { value } });
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey });
+}
+
+describe('keyboard entry', () => {
+  it('lets students move the highlight and checks the chosen answer on the final field exactly once', () => {
+    const onAnswer = jest.fn();
+    render(
+      <Morphology
+        exercise={exercise()}
+        runtimeMode="test"
+        resolvedItems={[nounItem('a'), nounItem('b')]}
+        onAnswer={onAnswer}
+      />
+    );
+    const input = entry(1).getByLabelText('Case');
+    fireEvent.change(input, { target: { value: 'a' } });
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Accusative');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    const active = screen.getByRole('option', { selected: true });
+    expect(active).toHaveTextContent('Ablative');
+    expect(input).toHaveAttribute('aria-activedescendant', active.id);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const number = entry(1).getByLabelText('Number');
+    expect(number).toHaveFocus();
+    expect(onAnswer).not.toHaveBeenCalled();
+    typeAndEnter(number, 'SG');
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith({
+      type: 'generated-form-identification',
+      answers: { a: 'ablative, singular' },
+    });
+    expect(entry(1).getByLabelText('Case')).toHaveFocus();
+    expect(entry(1).getByLabelText('Case')).toHaveValue('');
+  });
+
+  it('skips auto-filled fields and checks the latest canonical values', () => {
+    const onAnswer = jest.fn();
+    render(
+      <Morphology
+        exercise={exercise()}
+        runtimeMode="test"
+        resolvedItems={[nounItem('a', { steps: ['case', 'number', 'gender'] })]}
+        onAnswer={onAnswer}
+      />
+    );
+    typeAndEnter(entry(1).getByLabelText('Case'), 'ind');
+    expect(entry(1).getByLabelText('Number')).toBeDisabled();
+    expect(entry(1).getByLabelText('Gender')).toHaveFocus();
+    typeAndEnter(entry(1).getByLabelText('Gender'), 'neut');
+    expect(onAnswer).toHaveBeenCalledWith({
+      type: 'generated-form-identification',
+      answers: { a: 'indeclinable, indeclinable, neuter' },
+    });
+  });
+
+  it('returns to an earlier blank, then adds a reading and respects the practice confirmation', () => {
+    const onCompletionAccepted = jest.fn();
+    render(
+      <Morphology
+        exercise={exercise()}
+        resolvedItems={[nounItem('a'), nounItem('b')]}
+        onCompletionAccepted={onCompletionAccepted}
+      />
+    );
+    typeAndEnter(entry(1).getByLabelText('Number'), 'pl');
+    expect(entry(1).getByLabelText('Case')).toHaveFocus();
+    typeAndEnter(entry(1).getByLabelText('Case'), 'nom');
+    fireEvent.keyDown(entry(1).getByLabelText('Number'), { key: 'Enter', shiftKey: true });
+    expect(entry(2).getByLabelText('Case')).toHaveFocus();
+    typeAndEnter(entry(2).getByLabelText('Case'), 'acc');
+    typeAndEnter(entry(2).getByLabelText('Number'), 'pl');
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(entry(1).getByLabelText('Case')).toHaveFocus();
+    expect(onCompletionAccepted).not.toHaveBeenCalled();
+  });
+});
 
 describe('single-field dropdown entries', () => {
   it('keeps the original text input for older frozen items without a part of speech', () => {
@@ -82,10 +162,9 @@ describe('single-field dropdown entries', () => {
     expect(entryGroups()).toHaveLength(1);
     const caseSelect = entry(1).getByLabelText('Case');
     expect(entry(1).getByLabelText('Number')).toBeInTheDocument();
-    const options = within(caseSelect)
-      .getAllByRole('option')
-      .map(option => option.getAttribute('value'));
-    expect(options).toEqual(expect.arrayContaining(['', 'nominative', 'accusative', 'indeclinable']));
+    fireEvent.click(caseSelect);
+    const options = screen.getAllByRole('option').map(option => option.textContent);
+    expect(options).toEqual(expect.arrayContaining(['Nominative', 'Accusative', 'Indeclinable']));
     expect(screen.getByRole('group', { name: 'Identify Case, Number' })).toHaveAccessibleDescription(
       'Add an entry for each answer.'
     );
@@ -176,7 +255,7 @@ describe('single-field dropdown entries', () => {
     choose(3, 'Case', 'genitive');
     fireEvent.click(screen.getByRole('button', { name: 'Remove entry 2' }));
     expect(entryGroups()).toHaveLength(3);
-    expect(entry(2).getByLabelText('Case')).toHaveValue('genitive');
+    expect(entry(2).getByLabelText('Case')).toHaveValue('Genitive');
     expect(screen.getByRole('button', { name: 'Add entry' })).toHaveFocus();
   });
 
@@ -312,9 +391,9 @@ describe('single-field dropdown entries', () => {
     );
 
     expect(entryGroups()).toHaveLength(2);
-    expect(entry(1).getByLabelText('Case')).toHaveValue('nominative');
-    expect(entry(2).getByLabelText('Case')).toHaveValue('accusative');
-    expect(entry(2).getByLabelText('Number')).toHaveValue('plural');
+    expect(entry(1).getByLabelText('Case')).toHaveValue('Nominative');
+    expect(entry(2).getByLabelText('Case')).toHaveValue('Accusative');
+    expect(entry(2).getByLabelText('Number')).toHaveValue('Plural');
   });
 
   it('marks fields auto-filled by an indeclinable choice and lets the student reverse it', () => {
@@ -327,7 +406,7 @@ describe('single-field dropdown entries', () => {
     const number = entry(1).getByLabelText('Number');
     expect(declension).toBeDisabled();
     expect(number).toBeDisabled();
-    expect(number).toHaveValue('indeclinable');
+    expect(number).toHaveValue('Indeclinable');
     expect(number).toHaveAccessibleDescription(
       'Filled in because Case is Indeclinable. Change Case to edit Declension and Number.'
     );
@@ -413,11 +492,11 @@ describe('step-by-step dropdowns', () => {
     render(<Morphology {...steps(false)} onCompletionAccepted={onCompletionAccepted} />);
     expect(screen.queryByRole('button', { name: 'Add entry' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Case' }), { target: { value: 'accusative' } });
+    pickOption(screen.getByRole('combobox', { name: 'Case' }), 'accusative');
     check();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText('Case: Accusative')).toBeVisible();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Number' }), { target: { value: 'plural' } });
+    pickOption(screen.getByRole('combobox', { name: 'Number' }), 'plural');
     check();
     expect(onCompletionAccepted).toHaveBeenCalledWith(100);
   });
@@ -487,7 +566,7 @@ describe('step-by-step dropdowns', () => {
     expect(entry(1).getByLabelText('Number')).toHaveFocus();
     expect(entry(1).getByLabelText('Number')).toHaveValue('');
     expect(entry(2).getByText('Case: Accusative')).toBeVisible();
-    expect(entry(2).getByLabelText('Number')).toHaveValue('plural');
+    expect(entry(2).getByLabelText('Number')).toHaveValue('Plural');
     addEntry();
     fireEvent.click(screen.getByRole('button', { name: 'Remove entry 3' }));
     check();
@@ -538,7 +617,7 @@ describe('step-by-step dropdowns', () => {
       />
     );
     expect(entry(1).getByLabelText('Number')).toHaveValue('');
-    expect(entry(2).getByLabelText('Number')).toHaveValue('plural');
+    expect(entry(2).getByLabelText('Number')).toHaveValue('Plural');
     choose(1, 'Number', 'singular');
     choose(1, 'Number', '');
     check();
@@ -645,6 +724,31 @@ function Review({
 const reviewField = (label: string) => within(screen.getByRole('group', { name: label }));
 
 describe('section review dropdown entries', () => {
+  it('keeps searches local until confirmed and never saves an unmatched edit or IME composition', () => {
+    const changed = jest.fn();
+    render(<Review prompts={[reviewPrompt('a')]} initial={{ a: 'genitive, singular' }} changed={changed} />);
+    const input = entry(1).getByLabelText('Case');
+    typeAndEnter(input, 'xyz');
+    expect(screen.getByText('No matches')).toBeVisible();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).toHaveValue('Genitive');
+    fireEvent.change(input, { target: { value: 'nom' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.blur(input);
+    expect(input).toHaveValue('Genitive');
+    expect(changed).not.toHaveBeenCalled();
+    typeAndEnter(input, 'nom');
+    expect(changed).toHaveBeenCalledWith({
+      exerciseId: 'exercise',
+      answer: { type: 'generated-form-identification', answers: { a: 'nominative, singular' } },
+    });
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(changed).toHaveBeenLastCalledWith({
+      exerciseId: 'exercise',
+      answer: { type: 'generated-form-identification', answers: { a: ', singular' } },
+    });
+  });
+
   it('protects linked positions in both directions as the student edits earlier steps', () => {
     const changed = jest.fn();
     const prompts = ['case', 'number'].map(step => reviewPrompt(step, { wordId: 'rosae', step }));
@@ -664,11 +768,11 @@ describe('section review dropdown entries', () => {
       answer: { type: 'generated-form-identification', answers: { case: '; nominative', number: 'singular; plural' } },
     });
     expect(numbers.getByText('Case: Nominative').closest('fieldset')).toHaveTextContent('Entry 2');
-    fireEvent.change(cases.getAllByLabelText('Case')[0], { target: { value: 'genitive' } });
+    pickOption(cases.getAllByLabelText('Case')[0], 'genitive');
     fireEvent.click(screen.getAllByRole('button', { name: 'Add entry' })[0]);
-    fireEvent.change(cases.getAllByLabelText('Case')[2], { target: { value: 'dative' } });
+    pickOption(cases.getAllByLabelText('Case')[2], 'dative');
     expect(numbers.getAllByLabelText('Number')[2]).toHaveValue('');
-    fireEvent.change(numbers.getAllByLabelText('Number')[2], { target: { value: 'singular' } });
+    pickOption(numbers.getAllByLabelText('Number')[2], 'singular');
     fireEvent.click(numbers.getByRole('button', { name: 'Clear entry 2' }));
     expect(changed).toHaveBeenLastCalledWith({
       exerciseId: 'exercise',
@@ -692,7 +796,7 @@ describe('section review dropdown entries', () => {
     expect(field.getByText('Entry 1')).toBeInTheDocument();
     expect(screen.getByText('Unanswered')).toBeInTheDocument();
 
-    fireEvent.change(field.getByLabelText('Case'), { target: { value: 'nominative' } });
+    pickOption(field.getByLabelText('Case'), 'nominative');
     expect(changed).toHaveBeenLastCalledWith({
       exerciseId: 'exercise',
       answer: { type: 'generated-form-identification', answers: { a: 'nominative, ' } },
@@ -717,7 +821,7 @@ describe('section review dropdown entries', () => {
     expect(within(groups()[0]).getAllByRole('group', { name: /^Entry \d$/ })).toHaveLength(2);
 
     // Editing the second prompt rerenders the first; its blank row survives.
-    fireEvent.change(within(groups()[1]).getByLabelText('Number'), { target: { value: 'plural' } });
+    pickOption(within(groups()[1]).getByLabelText('Number'), 'plural');
     expect(changed).toHaveBeenLastCalledWith({
       exerciseId: 'exercise',
       answer: {
@@ -728,8 +832,8 @@ describe('section review dropdown entries', () => {
     expect(within(groups()[0]).getAllByRole('group', { name: /^Entry \d$/ })).toHaveLength(2);
 
     const second = within(within(groups()[0]).getByRole('group', { name: 'Entry 2' }));
-    fireEvent.change(second.getByLabelText('Case'), { target: { value: 'accusative' } });
-    fireEvent.change(second.getByLabelText('Number'), { target: { value: 'plural' } });
+    pickOption(second.getByLabelText('Case'), 'accusative');
+    pickOption(second.getByLabelText('Number'), 'plural');
     expect(changed).toHaveBeenLastCalledWith({
       exerciseId: 'exercise',
       answer: {
