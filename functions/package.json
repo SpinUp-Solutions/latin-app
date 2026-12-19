@@ -20,7 +20,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
+    "@types/node": "^22.20.8",
     "typescript": "^5.0.0"
   },
   "private": true

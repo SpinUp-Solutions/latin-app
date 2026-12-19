@@ -8,7 +8,7 @@ The app uses Next.js App Router, React and TypeScript. Firebase provides authent
 
 ### Prerequisites
 
-- Node.js 22 (see `.nvmrc`) and npm.
+- Node.js 24 (see `.nvmrc`) and npm. Cloud Functions still run on Node.js 22 (`functions/package.json`).
 - Access to a **development** Firebase project with Authentication, Firestore and Storage configured, plus its web app configuration and a service account for server-side access. Ask the project maintainers for development access and configuration; do not use production credentials for local development.
 - Java 21 if running the Firebase emulators or browser tests.
 
